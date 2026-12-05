@@ -14,6 +14,7 @@
     const status = form.querySelector('[role="status"]');
     const button = form.querySelector('button[type="submit"]');
     let busy = false;
+    let attempt;
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       if (!endpoint || busy || !form.reportValidity()) return;
@@ -22,8 +23,14 @@
       form.setAttribute('aria-busy', 'true');
       status.textContent = 'Sending…';
       try {
+        const fields = Object.fromEntries(new FormData(form));
+        const payload = JSON.stringify(fields);
+        // Reuse the identifier when retrying the same unchanged form in this page.
+        if (!attempt || attempt.payload !== payload) {
+          attempt = { payload, id: crypto.randomUUID() };
+        }
         const result = await fetch(endpoint, {
-          method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(form))),
+          method: 'POST', body: JSON.stringify({...fields, submission_id: attempt.id}),
           headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, credentials: 'omit',
           signal: AbortSignal.timeout(12000)
         });
@@ -38,6 +45,7 @@
           status.textContent = 'We could not confirm receipt. Your entries are still here.';
           return;
         }
+        attempt = undefined;
         form.reset();
         status.textContent = success[kind];
       } catch {
