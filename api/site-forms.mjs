@@ -1,4 +1,5 @@
 const EMAIL = /^[A-Za-z0-9.!#$%&'*+\-/=?^_`{|}~]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
+const SUBMISSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const PURPOSE = new Set(['Podcast guest interview','Collaboration','Speaking engagement','General discussion']);
 const SUBJECTS = new Map([['contact','Rooted in Yevreh: new contact message'],['meeting','Rooted in Yevreh: new meeting request'],['subscribe','Rooted in Yevreh: new request for updates']]);
 const clean = (s,n) => typeof s === 'string' && s.length <= n && !s.includes('\0') ? s.trim() : '';
@@ -21,7 +22,7 @@ function parse(body) {
     lines.push('Meeting purpose: '+purpose,'Preferred date: '+date,'Preferred time: '+time,'Time zone: '+zone,'This is a request, not a confirmed booking.');
   } else {
     if (body.updates_consent !== 'yes') return null;
-    lines.push('Consent: I agree to receive Rooted in Yevreh email updates.','Consent text version: riy-updates-v1','Received: '+new Date().toISOString(),'This is a signup request, not automatic mailing-list enrollment.');
+    lines.push('Consent: I agree to receive Rooted in Yevreh email updates.','Consent text version: riy-updates-v1','This is a signup request, not automatic mailing-list enrollment.');
   }
   return {subject:SUBJECTS.get(kind),reply_to:email,text:lines.join('\n')};
 }
@@ -51,6 +52,7 @@ export default async function handler(req,res) {
     if (typeof data==='string') data=JSON.parse(data);
     if (!data || JSON.stringify(data).length>10000) return reply(400,{ok:false});
   } catch { return reply(400,{ok:false}); }
+  if (typeof data.submission_id !== 'string' || !SUBMISSION_ID.test(data.submission_id)) return reply(400,{ok:false});
   if (data._gotcha) return reply(400,{ok:false});
   const mail=parse(data);
   if (!mail) return reply(400,{ok:false});
@@ -58,7 +60,7 @@ export default async function handler(req,res) {
   if (!key || !from || !to || !EMAIL.test(to)) return reply(503,{ok:false});
   try {
     const upstream=await fetch('https://api.resend.com/emails',{
-      method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
+      method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json','Idempotency-Key':'rooted-forms/'+data.form_type.trim()+'/'+data.submission_id},
       body:JSON.stringify({from,to:[to],...mail}),signal:AbortSignal.timeout(8000)
     });
     if (upstream.status===429) return reply(429,{ok:false});
