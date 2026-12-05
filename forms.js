@@ -1,9 +1,8 @@
 (() => {
   'use strict';
-  // A Formspree form ID is public and is not a password or API key.
-  // Configure and verify the recipient in Formspree before setting an ID.
-  const defaultFormId = '';
-  const perFormId = Object.freeze({ meeting: '', contact: '', subscribe: '' });
+  // Set the public HTTPS endpoint only after the server is configured.
+  // Use '/api/site-forms' when the website and function share a host.
+  const endpoint = '';
   const success = Object.freeze({
     meeting: 'Meeting request received. Your meeting is not booked until confirmed.',
     contact: 'Message received. Thank you for reaching out.',
@@ -14,10 +13,7 @@
     if (!Object.hasOwn(success, kind)) continue;
     const status = form.querySelector('[role="status"]');
     const button = form.querySelector('button[type="submit"]');
-    const formId = perFormId[kind] || defaultFormId;
     let busy = false;
-    const endpoint = /^[a-z0-9]{5,32}$/.test(formId)
-      ? 'https://formspree.io/f/' + formId : '';
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       if (!endpoint || busy || !form.reportValidity()) return;
@@ -27,8 +23,8 @@
       status.textContent = 'Sending…';
       try {
         const result = await fetch(endpoint, {
-          method: 'POST', body: new FormData(form),
-          headers: { Accept: 'application/json' }, credentials: 'omit',
+          method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(form))),
+          headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, credentials: 'omit',
           signal: AbortSignal.timeout(12000)
         });
         if (!result.ok) {
