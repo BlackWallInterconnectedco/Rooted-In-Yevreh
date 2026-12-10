@@ -30,7 +30,8 @@ export default async function handler(req,res){
   res.setHeader('Cache-Control','no-store');
   const reply=(status,data)=>res.status(status).json(data);
   if(req.method!=='POST'){res.setHeader('Allow','POST');return reply(405,{ok:false});}
-  const {SUPABASE_URL:url,SUPABASE_SERVICE_ROLE_KEY:key,VERCEL_ENV:env,VERCEL_GIT_COMMIT_REF:branch,ROOTED_FORMS_ENABLED:enabled,FORM_RATE_LIMIT_SECRET:rateSecret}=process.env;
+  const {SUPABASE_URL:url,SUPABASE_SERVICE_ROLE_KEY:canonicalKey,SUPABASE_service_role_key:existingKey,VERCEL_ENV:env,VERCEL_GIT_COMMIT_REF:branch,ROOTED_FORMS_ENABLED:enabled,FORM_RATE_LIMIT_SECRET:rateSecret}=process.env;
+  const key=canonicalKey||existingKey;
   // Preview only. Never enable this development handler in production.
   if(env!=='preview'||(branch&&branch!=='dev/creator-database-preview')||enabled==='false'||url?.replace(/\/$/,'')!=='https://lnrmepkyvhxordxmaohp.supabase.co'||!key||!(/^sb_secret_/.test(key)||/^eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(key)))return reply(503,{ok:false});
   const host=req.headers.host,origin=req.headers.origin;
