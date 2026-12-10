@@ -64,15 +64,17 @@ export default async function handler(req,res){
   if(req.method!=='POST'){res.setHeader('Allow','POST');return reply(405,{ok:false});}
   const {SUPABASE_URL:url,SUPABASE_SERVICE_ROLE_KEY:canonicalKey,SUPABASE_service_role_key:existingKey,VERCEL_ENV:env,VERCEL_GIT_COMMIT_REF:branch,ROOTED_FORMS_ENABLED:enabled,FORM_RATE_LIMIT_SECRET:rateSecret}=process.env;
   const key=canonicalKey||existingKey;
-  // Preview only. Never enable this development handler in production.
-  if(env!=='preview'||(branch&&branch!=='dev/creator-database-preview')||enabled==='false'||url?.replace(/\/$/,'')!=='https://lnrmepkyvhxordxmaohp.supabase.co'||!key||!(/^sb_secret_/.test(key)||/^eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(key)))return reply(503,{ok:false});
+  // Release only the reviewed database integration; preserve the preview branch restriction.
+  if(!['preview','production'].includes(env)||(env==='preview'&&branch&&branch!=='dev/creator-database-preview')||enabled==='false'||url?.replace(/\/$/,'')!=='https://lnrmepkyvhxordxmaohp.supabase.co'||!key||!(/^sb_secret_/.test(key)||/^eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(key)))return reply(503,{ok:false});
   const host=req.headers.host,origin=req.headers.origin;
-  if(!host||origin!=='https://'+host||(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return reply(403,{ok:false});
+  if(!host||(env==='production'&&!['rootedinyevreh.com','www.rootedinyevreh.com'].includes(host)&&!host.endsWith('-baidnet.vercel.app'))||origin!=='https://'+host||(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return reply(403,{ok:false});
   if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))return reply(415,{ok:false});
   if(Number(req.headers['content-length'])>12000)return reply(413,{ok:false});
   let b;
   try{b=typeof req.body==='string'?JSON.parse(req.body):req.body;if(!b||Buffer.byteLength(JSON.stringify(b))>10000)return reply(400,{ok:false});}catch{return reply(400,{ok:false});}
   const input=parse(b);if(!input)return reply(400,{ok:false});
+  const emailKey=process.env.RESEND_API_KEY;
+  if(!emailKey)return reply(503,{ok:false});
   const ip=String(req.headers['x-vercel-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0].trim();
   // Domain-separated key derivation avoids needing another secret when using the existing server credential.
   const quotaKey=rateSecret||createHmac('sha256',key).update('rooted:forms:rate-limit:v1').digest();
@@ -87,8 +89,6 @@ export default async function handler(req,res){
     const stored=await fetch(base+input.table+'?on_conflict='+input.conflict,{method:'POST',headers:{...headers,Prefer:'resolution=ignore-duplicates,return=minimal'},body:JSON.stringify(input.data),signal:AbortSignal.timeout(4500)});
     if(!stored.ok)return reply(503,{ok:false});
     // Database receipt is authoritative; never discard a saved submission because email is unavailable.
-    const emailKey=process.env.RESEND_API_KEY;
-    if(!emailKey)return reply(200,{ok:true,emailSent:false,emailStatus:'not_configured'});
     let emailSent=false;
     try{emailSent=await sendFormEmails(input,b.form_type,b.submission_id,emailKey);}
     catch{console.warn('rooted form notification transport failure');}
