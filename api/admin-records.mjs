@@ -1,4 +1,4 @@
-// Read-only Creator Studio. No service-role credential is used.
+// Creator Studio: owner-only records and author-owned drafts. No service-role credential.
 const PROJECT='https://lnrmepkyvhxordxmaohp.supabase.co';
 const COOKIE='__Host-rooted-studio';
 const TABS={
@@ -6,6 +6,15 @@ const TABS={
  Messages:'contact_messages?select=id,name,email,message,status,created_at',
  Subscribers:'subscribers?select=id,email,status,consent_at,created_at'
 };
+const KINDS=new Set(['blog','video','podcast','profile']);
+function draftInput(b){
+ if(!KINDS.has(b.kind)||typeof b.title!=='string'||typeof b.body!=='string')return null;
+ const title=b.title.trim(),body=b.body.trim();
+ if(!title||title.length>120||!body||body.length>10000)return null;
+ let media_url=null;
+ if(b.media_url){if(typeof b.media_url!=='string'||b.media_url.length>2048)return null;try{const u=new URL(b.media_url);if(u.protocol!=='https:'||u.username||u.password)return null;media_url=u.href;}catch{return null;}}
+ return {kind:b.kind,title,body,media_url};
+}
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const jwt=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 const cookie=(value,age)=>COOKIE+'='+value+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+age;
@@ -18,7 +27,7 @@ function getConfig(env){
 function allowed(user,cfg){return !!(user&&cfg.ids.includes(user.id)&&user.email_confirmed_at&&!user.is_anonymous&&['owner','support'].includes(user.app_metadata?.rooted_admin_role));}
 function tokenFrom(req){const cookies=(req.headers.cookie||'').split(';').map(s=>s.trim()).filter(s=>s.startsWith(COOKIE+'='));if(cookies.length!==1)return null;const token=cookies[0].slice(COOKIE.length+1);return token.length<3800&&jwt.test(token)?token:null;}
 function sameOrigin(req){return typeof req.headers.host==='string'&&req.headers.origin==='https://'+req.headers.host&&(!req.headers['sec-fetch-site']||req.headers['sec-fetch-site']==='same-origin');}
-function jsonBody(req){try{const b=typeof req.body==='string'?JSON.parse(req.body):req.body;return b&&typeof b==='object'&&!Array.isArray(b)&&Buffer.byteLength(JSON.stringify(b))<=4096?b:null;}catch{return null;}}
+function jsonBody(req){try{const b=typeof req.body==='string'?JSON.parse(req.body):req.body;return b&&typeof b==='object'&&!Array.isArray(b)&&Buffer.byteLength(JSON.stringify(b))<=52000?b:null;}catch{return null;}}
 export function createHandler({env=process.env,request=fetch}={}){
  return async function handler(req,res){
   res.setHeader('Cache-Control','private, no-store, max-age=0');
@@ -28,6 +37,12 @@ export function createHandler({env=process.env,request=fetch}={}){
   const cfg=getConfig(env);if(!cfg)return reply(503,{ok:false,error:'Studio access is not enabled.'});
   const call=(path,options={})=>request(PROJECT+path,{...options,headers:{apikey:cfg.key,...options.headers},redirect:'error',signal:AbortSignal.timeout(6000)});
   const userFor=async token=>{if(!token)return null;const r=await call('/auth/v1/user',{headers:{Authorization:'Bearer '+token}});return r.ok?await r.json():null;};
+  const authorized=async token=>{
+   const user=await userFor(token);if(!allowed(user,cfg))return null;
+   const r=await call('/rest/v1/user_roles?select=role&user_id=eq.'+user.id,{headers:{Authorization:'Bearer '+token}});
+   if(!r.ok)return null;const rows=await r.json();
+   return Array.isArray(rows)&&rows.length===1&&rows[0].role===(user.app_metadata.rooted_admin_role==='owner'?'admin':'editor')?user:null;
+  };
   try{
    if(req.method==='POST'){
     if(!sameOrigin(req))return reply(403,{ok:false});
@@ -38,19 +53,34 @@ export function createHandler({env=process.env,request=fetch}={}){
      if(token){try{await call('/auth/v1/logout?scope=local',{method:'POST',headers:{Authorization:'Bearer '+token}});}catch{}}
      return reply(200,{ok:true});
     }
+    if(b.action==='save_draft'){
+     const token=tokenFrom(req),user=await authorized(token);if(!user)return reply(401,{ok:false,error:'Sign in required.'});
+     const input=draftInput(b);if(!input)return reply(400,{ok:false,error:'Invalid draft.'});
+     const r=await call('/rest/v1/studio_drafts',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',Prefer:'return=representation'},body:JSON.stringify(input)});
+     if(!r.ok)return reply(503,{ok:false,error:'Draft was not saved.'});
+     const rows=await r.json();if(!Array.isArray(rows)||rows.length!==1)return reply(503,{ok:false,error:'Draft receipt unavailable.'});
+     return reply(201,{ok:true,draft:rows[0]});
+    }
     if(b.action!=='login'||typeof b.email!=='string'||typeof b.password!=='string'||b.email.length>254||b.password.length>256||!b.password)return reply(400,{ok:false});
     const r=await call('/auth/v1/token?grant_type=password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:b.email.trim(),password:b.password})});
     if(!r.ok)return reply(r.status===429?429:401,{ok:false,error:'Unable to sign in.'});
     const auth=await r.json(),token=auth.access_token;
-    if(typeof token!=='string'||token.length>=3800||!jwt.test(token)||!allowed(await userFor(token),cfg)||!Number.isFinite(auth.expires_in)||auth.expires_in<1)return reply(403,{ok:false,error:'Unable to sign in.'});
+    if(typeof token!=='string'||token.length>=3800||!jwt.test(token)||!await authorized(token)||!Number.isFinite(auth.expires_in)||auth.expires_in<1)return reply(403,{ok:false,error:'Unable to sign in.'});
     res.setHeader('Set-Cookie',cookie(token,Math.min(900,Math.floor(auth.expires_in))));
     return reply(200,{ok:true});
    }
    if(req.method!=='GET'){res.setHeader('Allow','GET, POST');return reply(405,{ok:false});}
-   const token=tokenFrom(req),user=await userFor(token);
-   if(!allowed(user,cfg))return reply(401,{ok:false,error:'Sign in required.'});
+   const token=tokenFrom(req),user=await authorized(token);
+   if(!user)return reply(401,{ok:false,error:'Sign in required.'});
    const tab=req.query?.tab;
    if(tab==='session')return reply(200,{ok:true,role:user.app_metadata.rooted_admin_role});
+   if(tab==='drafts'){
+    const kind=req.query?.kind;if(!KINDS.has(kind))return reply(400,{ok:false});
+    const r=await call('/rest/v1/studio_drafts?select=id,kind,title,body,media_url,created_at&kind=eq.'+kind+'&order=created_at.desc,id.desc&limit=50',{headers:{Authorization:'Bearer '+token}});
+    if(!r.ok)return reply(503,{ok:false,error:'Drafts unavailable.'});
+    const rows=await r.json();return Array.isArray(rows)?reply(200,{ok:true,rows}):reply(503,{ok:false});
+   }
+   if(user.app_metadata.rooted_admin_role!=='owner')return reply(403,{ok:false,error:'Owner access required.'});
    if(typeof tab!=='string'||!Object.hasOwn(TABS,tab))return reply(400,{ok:false});
    const offset=Number(req.query?.offset??0);
    if(!Number.isSafeInteger(offset)||offset<0||offset>10000||offset%50!==0)return reply(400,{ok:false});
