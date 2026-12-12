@@ -1,5 +1,7 @@
 // Creator Studio: owner-only records and author-owned drafts. No service-role credential.
 const PROJECT='https://lnrmepkyvhxordxmaohp.supabase.co';
+const ISOLATED_PROJECT='https://vepavlocemglitiwnlai.supabase.co';
+const ISOLATED_BRANCH='dev/admin-auth-isolated';
 const COOKIE='__Host-rooted-studio';
 const TABS={
  Meetings:'appointments?select=id,name,email,purpose,requested_date,requested_time,timezone,status,created_at',
@@ -19,10 +21,12 @@ const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const jwt=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 const cookie=(value,age)=>COOKIE+'='+value+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+age;
 function getConfig(env){
- const key=env.ROOTED_ADMIN_PUBLISHABLE_KEY;
- const ids=(env.ROOTED_ADMIN_USER_IDS||'').split(',').map(s=>s.trim()).filter(Boolean);
- if(env.ROOTED_ADMIN_ENABLED!=='true'||env.VERCEL_ENV!=='preview'||env.VERCEL_GIT_COMMIT_REF!=='dev/admin-dashboard-v1'||env.SUPABASE_URL?.replace(/\/$/,'')!==PROJECT||!key?.startsWith('sb_publishable_')||!ids.length||!ids.every(id=>UUID.test(id)))return null;
- return {key,ids};
+ const isolated=env.VERCEL_GIT_COMMIT_REF===ISOLATED_BRANCH;
+ const project=isolated?ISOLATED_PROJECT:PROJECT;
+ const key=isolated?env.ROOTED_PREVIEW_PUBLISHABLE_KEY:env.ROOTED_ADMIN_PUBLISHABLE_KEY;
+ const ids=((isolated?env.ROOTED_PREVIEW_USER_IDS:env.ROOTED_ADMIN_USER_IDS)||'').split(',').map(s=>s.trim()).filter(Boolean);
+ if(env.ROOTED_ADMIN_ENABLED!=='true'||env.VERCEL_ENV!=='preview'||(!isolated&&env.VERCEL_GIT_COMMIT_REF!=='dev/admin-dashboard-v1')||(isolated?env.ROOTED_PREVIEW_AUTH_URL:env.SUPABASE_URL)?.replace(/\/$/,'')!==project||!key?.startsWith('sb_publishable_')||!ids.length||!ids.every(id=>UUID.test(id)))return null;
+ return {key,ids,project,isolated};
 }
 function allowed(user,cfg){return !!(user&&cfg.ids.includes(user.id)&&user.email_confirmed_at&&!user.is_anonymous&&['owner','support'].includes(user.app_metadata?.rooted_admin_role));}
 function tokenFrom(req){const cookies=(req.headers.cookie||'').split(';').map(s=>s.trim()).filter(s=>s.startsWith(COOKIE+'='));if(cookies.length!==1)return null;const token=cookies[0].slice(COOKIE.length+1);return token.length<3800&&jwt.test(token)?token:null;}
@@ -35,7 +39,7 @@ export function createHandler({env=process.env,request=fetch}={}){
   res.setHeader('X-Robots-Tag','noindex, nofollow');
   const reply=(status,body)=>res.status(status).json(body);
   const cfg=getConfig(env);if(!cfg)return reply(503,{ok:false,error:'Studio access is not enabled.'});
-  const call=(path,options={})=>request(PROJECT+path,{...options,headers:{apikey:cfg.key,...options.headers},redirect:'error',signal:AbortSignal.timeout(6000)});
+  const call=(path,options={})=>request(cfg.project+path,{...options,headers:{apikey:cfg.key,...options.headers},redirect:'error',signal:AbortSignal.timeout(6000)});
   const userFor=async token=>{if(!token)return null;const r=await call('/auth/v1/user',{headers:{Authorization:'Bearer '+token}});return r.ok?await r.json():null;};
   const authorized=async token=>{
    const user=await userFor(token);if(!allowed(user,cfg))return null;
@@ -65,7 +69,7 @@ export function createHandler({env=process.env,request=fetch}={}){
     if(b.action==='request_recovery'||b.action==='set_owner_password'){
      // An independently approved HTTPS callback and owner mailbox are required.
      const origin=env.ROOTED_ADMIN_AUTH_ORIGIN;
-     const ownerEmail=env.ROOTED_ADMIN_OWNER_EMAIL?.trim().toLowerCase();
+     const ownerEmail=(cfg.isolated?env.ROOTED_PREVIEW_OWNER_EMAIL:env.ROOTED_ADMIN_OWNER_EMAIL)?.trim().toLowerCase();
      if(env.ROOTED_ADMIN_ACCOUNT_SETUP!=='true'||!ownerEmail||
         !/^https:\/\/[a-z0-9.-]+$/i.test(origin||'')||origin!==req.headers.origin)
        return reply(503,{ok:false,error:'Account setup is not available here.'});
