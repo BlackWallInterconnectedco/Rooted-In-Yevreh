@@ -61,6 +61,46 @@ export function createHandler({env=process.env,request=fetch}={}){
      const rows=await r.json();if(!Array.isArray(rows)||rows.length!==1)return reply(503,{ok:false,error:'Draft receipt unavailable.'});
      return reply(201,{ok:true,draft:rows[0]});
     }
+
+    if(b.action==='request_recovery'||b.action==='set_owner_password'){
+     // An independently approved HTTPS callback and owner mailbox are required.
+     const origin=env.ROOTED_ADMIN_AUTH_ORIGIN;
+     const ownerEmail=env.ROOTED_ADMIN_OWNER_EMAIL?.trim().toLowerCase();
+     if(env.ROOTED_ADMIN_ACCOUNT_SETUP!=='true'||!ownerEmail||
+        !/^https:\/\/[a-z0-9.-]+$/i.test(origin||'')||origin!==req.headers.origin)
+       return reply(503,{ok:false,error:'Account setup is not available here.'});
+     if(b.action==='request_recovery'){
+      if(typeof b.email!=='string'||b.email.length>254||!b.email.trim())return reply(400,{ok:false,error:'Enter your email address.'});
+      if(b.email.trim().toLowerCase()===ownerEmail){
+       // Do not disclose account existence, delivery status or provider errors.
+       try{await call('/auth/v1/recover?redirect_to='+encodeURIComponent(origin+'/admin/'),{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:ownerEmail})});}catch{}
+      }
+      return reply(200,{ok:true});
+     }
+     if(!['invite','recovery'].includes(b.flow)||typeof b.code!=='string'||!/^[A-Za-z0-9_-]{32,256}$/.test(b.code)||
+        typeof b.password!=='string'||b.password.length<12||Buffer.byteLength(b.password,'utf8')>72)
+      return reply(400,{ok:false,error:'Check the link and use a password of at least 12 characters and at most 72 bytes.'});
+     const invalid=()=>reply(400,{ok:false,error:'This link could not be used. Request a new reset link or ask for a fresh invitation.'});
+     const verified=await call('/auth/v1/verify',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({type:b.flow,token_hash:b.code})});
+     if(!verified.ok)return invalid();
+     const token=(await verified.json()).access_token;
+     if(typeof token!=='string'||token.length>=3800||!jwt.test(token))return invalid();
+     const bearer={Authorization:'Bearer '+token};
+     try{
+      const user=await authorized(token);
+      if(user?.app_metadata?.rooted_admin_role!=='owner'||user.email?.trim().toLowerCase()!==ownerEmail)return invalid();
+      const updated=await call('/auth/v1/user',{method:'PUT',headers:{...bearer,'Content-Type':'application/json'},
+        body:JSON.stringify({password:b.password})});
+      if(!updated.ok)return invalid();
+      res.setHeader('Set-Cookie',cookie('',0));
+      return reply(200,{ok:true});
+     }finally{
+      // No access or refresh token is returned to the browser.
+      try{await call('/auth/v1/logout?scope=local',{method:'POST',headers:bearer});}catch{}
+     }
+    }
     if(b.action!=='login'||typeof b.email!=='string'||typeof b.password!=='string'||b.email.length>254||b.password.length>256||!b.password)return reply(400,{ok:false});
     const r=await call('/auth/v1/token?grant_type=password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:b.email.trim(),password:b.password})});
     if(!r.ok)return reply(r.status===429?429:401,{ok:false,error:'Unable to sign in.'});
