@@ -60,3 +60,22 @@ test('Text & Glass controls apply and save title, body, opacity, and border inde
  await t.Q('#savedDraft').onsubmit({preventDefault(){}});assert.deepEqual(t.requests.find(x=>x.action==='save_draft').blog_layout.writing,{title:'#ffffff',body:'#888888',opacity:42,border:'none'});
  t.Q('#resetWritingStyle').onclick();assert.equal(t.Q('#canvasStage').dataset.writingBorder,'');
 });
+test('all cover ratios get distinct real glass apertures without constraining the story',()=>{
+ const ratios={wide:'16 / 9',editorial:'4 / 3',square:'1 / 1',portrait:'4 / 5'};
+ for(const [key,ratio] of Object.entries(ratios)){
+  const design={...blogTemplateDefaults('reflection'),glass:true,blocks:[{type:'video',url:'https://example.test/cover.mp4'}],hero:{index:0,ratio:key},writing:{title:'#ffffff',opacity:42,border:'none'}};
+  const out=renderBlogPost({title:'Title',body:'First paragraph.\n\nFinal paragraph.',blog_layout:normalizeBlogLayout(design)});
+  const opening=out.slice(out.indexOf('data-glass-cover-window='),out.indexOf('<section aria-label="Story"'));
+  assert.ok(opening.includes('data-glass-cover-window="'+key+'"'));assert.ok(opening.includes('aspect-ratio:'+ratio));
+  assert.match(out,/<section[^>]+data-blog-glass-panel[^>]+0\.42.*border:0.*First paragraph\..*Final paragraph\./);
+  assert.equal((out.match(/cover\.mp4/g)||[]).length,1);
+ }
+ assert.match(html,/data-glass=true\] \.root-blog-canvas\{[^}]*max-height:none/);
+});
+test('the template cover ratio changes in full Glass, previews, and persists on save',async()=>{
+ const t=harness();await t.run;t.Q('#templateCards').onclick({target:{closest:()=>({dataset:{blogTemplate:'reflection'}})}});t.Q('#storyGlass').onchange({target:{checked:true}});
+ assert.equal(t.Q('#coverRatio').disabled,false);t.Q('#coverRatio').oninput({target:{value:'portrait'}});
+ assert.equal(t.Q('#liveBlogCanvas').dataset.ratio,'portrait');t.Q('[name=title]').value='Test title';t.Q('[name=body]').value='Test story';t.Q('#showSite').onclick();
+ assert.match(t.Q('#articlePreview').innerHTML,/data-glass-cover-window="portrait"[^>]*aspect-ratio:4 \/ 5/);
+ t.Q('#backToWriting').onclick();await t.Q('#savedDraft').onsubmit({preventDefault(){}});assert.equal(t.requests.find(x=>x.action==='save_draft').blog_layout.templateRatio,'portrait');
+});
