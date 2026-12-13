@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {renderBlogGlassBackdrop,bindBlogGlassMotion,clearBlogMotion,BLOG_TEMPLATES,blogTemplate,blogTemplateDefaults,storyParagraphs,storyPositionAt,normalizeBlogLayout,renderBlogPost} from '../assets/blog-layout.mjs';
+import {renderBlogGlassBackdrop,bindBlogMotion,bindBlogGlassMotion,clearBlogMotion,BLOG_TEMPLATES,blogTemplate,blogTemplateDefaults,storyParagraphs,storyPositionAt,normalizeBlogLayout,renderBlogPost} from '../assets/blog-layout.mjs';
 import {readFileSync} from 'node:fs';const html=readFileSync(new URL('../admin/index.html',import.meta.url),'utf8');
 const script=html.slice(html.indexOf('async function persistentEditor()'),html.indexOf("document.addEventListener('click'",html.indexOf('async function persistentEditor()')));
 test('Rooted templates round-trip as finished layouts and support a blank design',()=>{assert.equal(BLOG_TEMPLATES.length,5);for(const t of BLOG_TEMPLATES){const n=normalizeBlogLayout(blogTemplateDefaults(t.id));assert.equal(n.template,t.id);assert.equal(n.templateCover,Boolean(t.art));const output=renderBlogPost({title:'Example',body:'Words',blog_layout:n});if(t.art)assert.ok(output.includes(t.art));else assert.doesNotMatch(output,/<header/);} });
@@ -16,20 +16,20 @@ function harness(){
 }
 test('template gallery opens first, then preset canvas, preview, and back preserve text',async()=>{const t=harness();await t.run;assert.equal(t.Q('#blogCompose').hidden,true);assert.equal(t.Q('#templateGallery').hidden,false);assert.match(t.Q('#templateCards').innerHTML,/Sunday Reflection/);t.Q('#templateCards').onclick({target:{closest:()=>({dataset:{blogTemplate:'reflection'}})}});assert.equal(t.Q('#blogCompose').hidden,false);assert.match(t.Q('#canvasBackground').innerHTML,/faith_in_the_everyday/);t.Q('[name=title]').value='Existing words';t.Q('[name=body]').value='Keep this';t.Q('#showSite').onclick();assert.equal(t.Q('#blogReview').hidden,false);assert.match(t.Q('#articlePreview').innerHTML,/Existing words/);t.Q('#backToWriting').onclick();assert.equal(t.Q('[name=body]').value,'Keep this');assert.equal(t.Q('#blogCompose').hidden,false);});
 test('save retains the selected preset and live copy; preview publish first saves the selected design',async()=>{const t=harness();await t.run;t.Q('#templateCards').onclick({target:{closest:()=>({dataset:{blogTemplate:'scripture'}})}});t.Q('[name=title]').value='Keep the title';t.Q('[name=body]').value='Keep the copy';await t.Q('#savedDraft').onsubmit({preventDefault(){}});assert.equal(t.Q('[name=title]').value,'Keep the title');assert.equal(t.requests.find(x=>x.action==='save_draft').blog_layout.template,'scripture');t.Q('#showSite').onclick();await t.Q('#publishFromReview').onclick();assert.equal(t.requests.find(x=>x.action==='publish_blog').revision,2);assert.equal(t.Q('#blogPublishedPane').hidden,false);});
-test('glass surrounds a centered clear cover and carries directly behind title and story',()=>{
+test('a single sharp backdrop spans the post and glass only covers title and story',()=>{
  const layout={...blogTemplateDefaults('reflection'),glass:true,blocks:[{type:'video',url:'https://example.test/cover.mp4'},{type:'photo',url:'https://example.test/still.png',alt:'Cover still'}],hero:{index:0,poster:1,ratio:'portrait'}};
  const normalized=normalizeBlogLayout(layout);assert.equal(normalizeBlogLayout(normalized).glass,true);assert.equal(normalized.hero.ratio,'portrait');
  const post={title:'Look upward',body:'A paragraph worth reading.',blog_layout:normalized};
  const page=renderBlogPost(post);
  const [before,after]=page.split('<section aria-label="Story"');
- assert.match(before,/data-blog-glass-frost.*backdrop-filter:blur\(20px\).*<header.*aspect-ratio:4 \/ 5.*margin:0 auto.*max-width:440px.*data-blog-motion /);assert.doesNotMatch(before.slice(before.indexOf('<header')),/backdrop-filter|<h1/);
- assert.equal((page.match(/cover\.mp4/g)||[]).length,2);
- assert.match(before,/data-blog-glass-video muted loop playsinline/);
- assert.match(after,/<h1[^>]*>Look upward<\/h1>.*A paragraph worth reading/);assert.doesNotMatch(after,/backdrop-filter|background:|border:/);assert.equal((page.match(/<h1\b/g)||[]).length,1);
+ assert.match(before,/data-blog-glass-layer.*data-blog-motion muted loop playsinline/);assert.doesNotMatch(before,/backdrop-filter|<h1/);
+ assert.equal((page.match(/cover\.mp4/g)||[]).length,1);
+ assert.match(before,/data-blog-motion-toggle/);assert.match(after,/data-blog-glass-panel.*backdrop-filter:blur\(20px\).*<h1[^>]*>Look upward<\/h1>.*A paragraph worth reading/);
+ assert.equal((page.match(/<h1\b/g)||[]).length,1);
  const email=renderBlogPost(post,{email:true});assert.doesNotMatch(email,/<video|data-blog-glass/);assert.match(email,/still\.png/);
  assert.doesNotMatch(renderBlogPost({...post,blog_layout:{...layout,glass:false}}),/data-blog-glass/);
  assert.doesNotMatch(renderBlogPost({...post,blog_layout:{...layout,glass:'true'}}),/data-blog-glass/);
- const still=renderBlogPost({...post,blog_layout:{...layout,hero:{index:1}}});assert.match(still,/data-blog-glass-layer.*still\.png/);assert.doesNotMatch(still,/data-blog-glass-video|data-blog-motion /);
+ const still=renderBlogPost({...post,blog_layout:{...layout,hero:{index:1}}});assert.match(still,/data-blog-glass-layer.*still\.png/);assert.doesNotMatch(still,/data-blog-glass-video|data-blog-motion /);assert.match(still,/data-blog-glass-panel/);
 });
 test('glass motion follows the one cover control, keeps silent and pauses on cleanup',()=>{
  class Media extends EventTarget{constructor(){super();this.paused=true;this.readyState=4;this.currentTime=0;}play(){this.paused=false;this.dispatchEvent(new Event('playing'));return Promise.resolve();}pause(){this.paused=true;this.dispatchEvent(new Event('pause'));}}
@@ -39,3 +39,9 @@ test('glass motion follows the one cover control, keeps silent and pauses on cle
  clearBlogMotion(root);assert.equal(mirror.paused,true);cover.play();assert.equal(mirror.paused,true);
 });
 test('the composer checkbox previews and saves glass with an existing Rooted cover',async()=>{const t=harness();await t.run;t.Q('#templateCards').onclick({target:{closest:()=>({dataset:{blogTemplate:'reflection'}})}});t.Q('[name=title]').value='Clear cover';t.Q('[name=body]').value='Frosted story';t.Q('#storyGlass').onchange({target:{checked:true}});assert.match(t.Q('#canvasGlassLayer').innerHTML,/faith_in_the_everyday/);t.Q('#showSite').onclick();assert.match(t.Q('#articlePreview').innerHTML,/data-blog-glass/);t.Q('#backToWriting').onclick();await t.Q('#savedDraft').onsubmit({preventDefault(){}});assert.equal(t.requests.find(x=>x.action==='save_draft').blog_layout.glass,true);t.Q('#storyGlass').onchange({target:{checked:false}});assert.equal(t.Q('#canvasGlassLayer').innerHTML,'');});
+test('the full-bleed backdrop uses the article control and respects reduced motion',()=>{
+ const before=globalThis.matchMedia;globalThis.matchMedia=()=>({matches:true,addEventListener(){}});
+ const control={setAttribute(){}},article={querySelector:s=>s==='[data-blog-motion-toggle]'?control:null};
+ const video={dataset:{},paused:true,parentElement:{querySelector:()=>null},closest:()=>article,addEventListener(){},pause(){this.paused=true;},play(){assert.equal(this.muted,true);this.paused=false;return Promise.resolve();}};
+ const root={querySelectorAll:()=>[video]};try{bindBlogMotion(root);assert.equal(video.paused,true);control.onclick();assert.equal(video.paused,false);assert.equal(video.loop,true);control.onclick();assert.equal(video.paused,true);}finally{clearBlogMotion(root);globalThis.matchMedia=before;}
+});
