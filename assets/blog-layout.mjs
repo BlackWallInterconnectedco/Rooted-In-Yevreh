@@ -83,7 +83,7 @@ export function bindBlogGlassMotion(root,primary,mirror){
  signal.addEventListener('abort',stop,{once:true});
  if(!primary.paused&&primary.readyState>=3)start();
 }
-function renderHero(post,data,{email,href}){
+function renderHero(post,data,{email,href,seamless=false}){
  const template=blogTemplate(data.template);
  const starter=(!data.hero&&data.templateCover&&template?.art)?template:null;
  const h=data.hero??(starter?{ratio:'wide',align:'center',fit:'cover',frame:starter.frame,kicker:starter.kicker,shade:'strong',credit:''}:null);
@@ -101,10 +101,10 @@ function renderHero(post,data,{email,href}){
  const backdrop=pic?'<img src="'+escBlog(mediaSource(pic))+'" alt="'+escBlog(pic.alt||'')+'" style="'+crop+'" referrerpolicy="no-referrer">':'';
  const movie=safeVideo?'<video data-blog-motion muted loop playsinline preload="none" aria-hidden="true" style="'+crop+'" src="'+escBlog(mediaSource(b))+'"'+(pic?' poster="'+escBlog(mediaSource(pic))+'"':'')+'></video>':'';
  const controls=safeVideo?'<button type="button" data-blog-motion-toggle aria-label="Play background video" style="position:absolute;right:12px;top:12px;z-index:2;border:1px solid #fff6e7;border-radius:5px;background:#101b2e;color:#fff6e7;padding:8px 12px">Play background</button>':'';
- return '<header style="position:relative;overflow:hidden;isolation:isolate;aspect-ratio:'+aspect+';min-height:210px;border:'+frame+';border-radius:12px;background:#101b2e;display:flex;align-items:flex-end;color:#fff6e7;margin-bottom:20px">'+backdrop+movie+
-  '<div aria-hidden="true" style="position:absolute;inset:0;background:linear-gradient(0deg,'+(h.shade==='soft'?'#070b16dc,#07102036':'#070b16f3,#07102070')+')"></div>'+controls+
+ return '<header style="position:relative;overflow:hidden;isolation:isolate;aspect-ratio:'+aspect+';min-height:'+(seamless?'0':'210px')+';border:'+frame+';border-radius:12px;background:#101b2e;display:flex;align-items:flex-end;color:#fff6e7;'+(seamless?'margin:0 auto;width:100%;max-width:'+({wide:'780px',editorial:'665px',square:'560px',portrait:'440px'}[h.ratio])+';box-sizing:border-box':'margin-bottom:20px')+'">'+backdrop+movie+
+  '<div aria-hidden="true" style="position:absolute;inset:0;background:linear-gradient(0deg,'+(seamless?'#070b1680,transparent 42%':h.shade==='soft'?'#070b16dc,#07102036':'#070b16f3,#07102070')+')"></div>'+controls+
   '<div style="position:relative;padding:clamp(16px,5vw,40px);width:100%;overflow-wrap:anywhere">'+(h.kicker?'<p style="font:600 12px Arial,sans-serif;letter-spacing:.12em;color:#ffdda1">'+escBlog(h.kicker)+'</p>':'')+
-  '<h1 style="font-size:clamp(26px,5vw,48px);line-height:1.12;margin:0;color:#fff6e7">'+nl(post.title)+'</h1>'+
+  (!seamless?'<h1 style="font-size:clamp(26px,5vw,48px);line-height:1.12;margin:0;color:#fff6e7">'+nl(post.title)+'</h1>':'')+
   (h.credit?'<p style="font:13px Arial,sans-serif;margin:10px 0 0;color:#fff3db">'+escBlog(h.credit)+'</p>':'')+
   (video&&!safeVideo?'<p><a style="color:#ffdda1" href="'+escBlog(mediaSource(b))+'" rel="noopener noreferrer">Open cover video</a></p>':'')+'</div></header>';
 }
@@ -164,10 +164,12 @@ export function renderBlogPost(post,{email=false,href=null}={}){
   const video=cover?.type==='video'&&(cover.asset||/\.(mp4|webm)$/i.test(new URL(cover.url).pathname))?mediaSource(cover):null;
   const layer=renderBlogGlassBackdrop(still,video,{sticky:true});
   if(layer){
-   const tint=dark?'rgba(12,28,52,.83)':'rgba(255,249,237,.86)';
-   return '<article data-blog-glass style="position:relative;isolation:isolate;overflow:clip;background:'+surface+';padding:clamp(14px,4vw,32px);border-radius:12px;overflow-wrap:anywhere">'+layer+
-    '<div style="position:relative;font-family:'+font+';'+text+'">'+hero+
-    '<section aria-label="Story" style="min-height:200px;background:'+tint+';backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(218,188,122,.55);border-radius:12px;padding:clamp(16px,4vw,34px)">'+storyBody+'</section></div></article>';
+   const tint=dark?'rgba(12,28,52,.74)':'rgba(255,249,237,.78)';
+   const coverView=renderHero(post,data,{email:false,href,seamless:true});
+   return '<article data-blog-glass style="position:relative;isolation:isolate;overflow:clip;background:'+surface+';border-radius:12px;overflow-wrap:anywhere">'+layer+
+    '<div aria-hidden="true" data-blog-glass-frost style="position:absolute;inset:0;pointer-events:none;background:'+tint+';backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)"></div>'+
+    '<div style="position:relative;padding:clamp(18px,5vw,48px);font-family:'+font+';'+text+'">'+coverView+
+    '<section aria-label="Story" style="width:100%;max-width:680px;margin:clamp(22px,5vw,42px) auto 0">'+title+storyBody+'</section></div></article>';
   }
  }
  if(!email)return '<article style="background:'+surface+';padding:clamp(14px,4vw,32px);border-radius:12px;overflow-wrap:anywhere">'+story+'</article>';
