@@ -16,16 +16,16 @@ function harness(){
 }
 test('template gallery opens first, then preset canvas, preview, and back preserve text',async()=>{const t=harness();await t.run;assert.equal(t.Q('#blogCompose').hidden,true);assert.equal(t.Q('#templateGallery').hidden,false);assert.match(t.Q('#templateCards').innerHTML,/Sunday Reflection/);t.Q('#templateCards').onclick({target:{closest:()=>({dataset:{blogTemplate:'reflection'}})}});assert.equal(t.Q('#blogCompose').hidden,false);assert.match(t.Q('#canvasBackground').innerHTML,/faith_in_the_everyday/);t.Q('[name=title]').value='Existing words';t.Q('[name=body]').value='Keep this';t.Q('#showSite').onclick();assert.equal(t.Q('#blogReview').hidden,false);assert.match(t.Q('#articlePreview').innerHTML,/Existing words/);t.Q('#backToWriting').onclick();assert.equal(t.Q('[name=body]').value,'Keep this');assert.equal(t.Q('#blogCompose').hidden,false);});
 test('save retains the selected preset and live copy; preview publish first saves the selected design',async()=>{const t=harness();await t.run;t.Q('#templateCards').onclick({target:{closest:()=>({dataset:{blogTemplate:'scripture'}})}});t.Q('[name=title]').value='Keep the title';t.Q('[name=body]').value='Keep the copy';await t.Q('#savedDraft').onsubmit({preventDefault(){}});assert.equal(t.Q('[name=title]').value,'Keep the title');assert.equal(t.requests.find(x=>x.action==='save_draft').blog_layout.template,'scripture');t.Q('#showSite').onclick();await t.Q('#publishFromReview').onclick();assert.equal(t.requests.find(x=>x.action==='publish_blog').revision,2);assert.equal(t.Q('#blogPublishedPane').hidden,false);});
-test('glass saves as opt-in; video remains clear in cover and only the story gets frost',()=>{
+test('glass surrounds a centered clear cover and carries directly behind title and story',()=>{
  const layout={...blogTemplateDefaults('reflection'),glass:true,blocks:[{type:'video',url:'https://example.test/cover.mp4'},{type:'photo',url:'https://example.test/still.png',alt:'Cover still'}],hero:{index:0,poster:1,ratio:'portrait'}};
  const normalized=normalizeBlogLayout(layout);assert.equal(normalizeBlogLayout(normalized).glass,true);assert.equal(normalized.hero.ratio,'portrait');
  const post={title:'Look upward',body:'A paragraph worth reading.',blog_layout:normalized};
  const page=renderBlogPost(post);
  const [before,after]=page.split('<section aria-label="Story"');
- assert.match(before,/<header.*aspect-ratio:4 \/ 5.*data-blog-motion /);assert.doesNotMatch(before,/backdrop-filter/);
+ assert.match(before,/data-blog-glass-frost.*backdrop-filter:blur\(20px\).*<header.*aspect-ratio:4 \/ 5.*margin:0 auto.*max-width:440px.*data-blog-motion /);assert.doesNotMatch(before.slice(before.indexOf('<header')),/backdrop-filter|<h1/);
  assert.equal((page.match(/cover\.mp4/g)||[]).length,2);
  assert.match(before,/data-blog-glass-video muted loop playsinline/);
- assert.match(after,/backdrop-filter:blur\(12px\).*A paragraph worth reading/);
+ assert.match(after,/<h1[^>]*>Look upward<\/h1>.*A paragraph worth reading/);assert.doesNotMatch(after,/backdrop-filter|background:|border:/);assert.equal((page.match(/<h1\b/g)||[]).length,1);
  const email=renderBlogPost(post,{email:true});assert.doesNotMatch(email,/<video|data-blog-glass/);assert.match(email,/still\.png/);
  assert.doesNotMatch(renderBlogPost({...post,blog_layout:{...layout,glass:false}}),/data-blog-glass/);
  assert.doesNotMatch(renderBlogPost({...post,blog_layout:{...layout,glass:'true'}}),/data-blog-glass/);
