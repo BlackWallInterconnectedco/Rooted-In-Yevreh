@@ -9,9 +9,9 @@ test('stale anchors clamp to the last paragraph without losing media',()=>{const
 const asset='11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222.mp4';
 function fake(){
  const map=new Map(),requests=[],pressed=[];
- const Q=k=>{if(!map.has(k))map.set(k,{id:k.slice(1),hidden:false,disabled:false,files:[],selectionEnd:0,accept:k==='#storyFile'?'image/png,video/mp4':'video/mp4',value:'',textContent:'',innerHTML:'',dataset:{},querySelector(s){if(s==='video')return {muted:false,play:async()=>{}};return Q(s);},querySelectorAll:()=>[],addEventListener(n,f){this['on'+n]=f;},replaceChildren(){this.innerHTML='';},setAttribute(){},focus(){pressed.push(k);},reset(){}});return map.get(k);};
+ const Q=k=>{if(!map.has(k))map.set(k,{id:k.slice(1),hidden:false,disabled:false,files:[],selectionEnd:0,accept:k==='#storyFile'?'image/png,video/mp4':'image/png,video/mp4',value:'',textContent:'',innerHTML:'',dataset:{},querySelector(s){if(s==='video')return {muted:false,paused:false,play:async()=>{},pause(){},addEventListener(){}};return Q(s);},querySelectorAll:()=>[],addEventListener(n,f){this['on'+n]=f;},replaceChildren(){this.innerHTML='';},setAttribute(){},focus(){pressed.push(k);},reset(){}});return map.get(k);};
  const doc={querySelector:Q,getElementById:id=>Q('#'+id)};
- class LocalURL extends URL{static createObjectURL(){return 'blob:temporary-hero';}static revokeObjectURL(){}}
+ class LocalURL extends URL{static createObjectURL(file){return 'blob:temporary-hero-'+file.name;}static revokeObjectURL(){}}
  class F{append(){} *[Symbol.iterator](){yield ['title',Q('[name=title]').value];yield ['body',Q('[name=body]').value];}}
  let resolveUpload;
  const api=async(q,b)=>{requests.push(b??q);if(b?.action==='prepare_blog_upload')return {asset:b.mime==='image/png'?asset.replace(/\.mp4$/,'.png'):asset,url:'https://vepavlocemglitiwnlai.supabase.co/storage/v1/object/upload/sign/rooted-preview-blog-media/test?token=s'};if(b?.action==='save_draft')return {draft:{id:'saved',revision:1}};return {rows:[]};};
@@ -24,3 +24,9 @@ test('cover fills from local file before network, story upload anchors independe
  t.Q('[name=body]').selectionEnd=7;t.Q('#storyFile').onclick();t.Q('#storyFile').files=[{name:'story.png',type:'image/png',size:200}];const media=t.Q('#storyFile').onchange();for(let i=0;i<5;i++)await Promise.resolve();t.uploaded();await media;
  assert.match(t.Q('#storyPlacement').innerHTML,/After paragraph 1/);t.Q('#storyPlacement').onchange({target:{dataset:{storyAnchor:'1'},value:'2'}});t.Q('#storyPlacement').onchange({target:{dataset:{storyAlign:'1'},value:'right'}});
  await t.Q('#savedDraft').onsubmit({preventDefault(){}});const saved=t.requests.find(x=>x.action==='save_draft');assert.equal(saved.blog_layout.hero.index,0);assert.equal(saved.blog_layout.hero.fit,'cover');assert.equal(saved.blog_layout.blocks[1].anchor,2);assert.equal(saved.blog_layout.blocks[1].alignment,'right');});
+test('cover loops inline, can be swapped, and saves the live ratio without duplicating the cover',async()=>{const t=fake();await t.run;t.Q('#templateCards').onclick({target:{closest:()=>({dataset:{blogTemplate:'reflection'}})}});t.Q('[name=title]').value='Cover test';t.Q('[name=body]').value=body;const picker=t.Q('#stageBackgroundFile'),canvas=t.Q('#canvasBackground'),ratio=t.Q('#coverRatio');
+ const select=async (name,type,pattern)=>{picker.onclick();assert.equal(picker.value,'');picker.files=[{name,type,size:200}];const upload=picker.onchange();assert.match(canvas.innerHTML,pattern);for(let i=0;i<5;i++)await Promise.resolve();t.uploaded();await upload;assert.match(canvas.innerHTML,pattern);};
+ await select('first.mp4','video/mp4',/video muted loop playsinline.*blob:temporary-hero-first.mp4/);
+ ratio.oninput({target:{value:'portrait'}});assert.equal(t.Q('#liveBlogCanvas').dataset.ratio,'portrait');
+ await select('second.png','image/png',/img src="blob:temporary-hero-second.png"/);
+ assert.equal(t.Q('#liveBlogCanvas').dataset.ratio,'portrait');await t.Q('#savedDraft').onsubmit({preventDefault(){}});const state=t.requests.find(x=>x.action==='save_draft').blog_layout;assert.equal(state.hero.ratio,'portrait');assert.equal(state.blocks.length,1);assert.equal(state.blocks[0].type,'banner');});
