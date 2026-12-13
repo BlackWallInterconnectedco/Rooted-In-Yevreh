@@ -1,8 +1,13 @@
+import {randomUUID} from 'node:crypto';
+import {normalizeBlogLayout,blogAssetPattern} from '../assets/blog-layout.mjs';
 // Creator Studio: owner-only records and author-owned drafts. No service-role credential.
 const PROJECT='https://lnrmepkyvhxordxmaohp.supabase.co';
 const ISOLATED_PROJECT='https://vepavlocemglitiwnlai.supabase.co';
 const ISOLATED_BRANCH='dev/admin-auth-isolated';
 const COOKIE='__Host-rooted-studio';
+const BLOG_BUCKET='rooted-preview-blog-media';
+const mediaTypes={'image/jpeg':'jpg','image/png':'png','image/gif':'gif','image/webp':'webp','video/mp4':'mp4','video/webm':'webm','audio/mpeg':'mp3','audio/ogg':'ogg','audio/wav':'wav','audio/mp4':'m4a'};
+const ownBlogAssets=(layout,user)=>layout.blocks.every(b=>!b.asset||b.asset.startsWith(user.id+'/'));
 const TABS={
  Meetings:'appointments?select=id,name,email,purpose,requested_date,requested_time,timezone,status,created_at',
  Messages:'contact_messages?select=id,name,email,message,status,created_at',
@@ -58,6 +63,19 @@ export function createHandler({env=process.env,request=fetch}={}){
      return reply(200,{ok:true});
     }
 
+    if(b.action==='prepare_blog_upload'){
+     if(!cfg.isolated)return reply(404,{ok:false});
+     const token=tokenFrom(req),user=await authorized(token);if(!user)return reply(401,{ok:false,error:'Sign in required.'});
+     if(typeof b.mime!=='string'||!Object.hasOwn(mediaTypes,b.mime)||!Number.isSafeInteger(b.size)||b.size<1||b.size>20971520)return reply(400,{ok:false,error:'Choose a supported file up to 20 MB.'});
+     const asset=user.id+'/'+randomUUID()+'.'+mediaTypes[b.mime],path='/object/upload/sign/'+BLOG_BUCKET+'/'+asset;
+     const r=await call('/storage/v1'+path,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','x-upsert':'false'},body:'{}'});
+     if(!r.ok)return reply(503,{ok:false,error:'Could not prepare a private upload.'});
+     const data=await r.json();
+     if(typeof data.url!=='string'||!data.url.startsWith(path+'?'))return reply(503,{ok:false,error:'Upload address unavailable.'});
+     const url=new URL(cfg.project+'/storage/v1'+data.url);
+     if(url.origin!==cfg.project||url.pathname!=='/storage/v1'+path||!url.searchParams.has('token'))return reply(503,{ok:false,error:'Upload address unavailable.'});
+     return reply(200,{ok:true,asset,url:url.href});
+    }
     if(['update_blog','remove_blog','publish_blog'].includes(b.action)){
      if(!cfg.isolated)return reply(404,{ok:false,error:'Blog workflow is unavailable here.'});
      const token=tokenFrom(req),user=await authorized(token);if(!user)return reply(401,{ok:false,error:'Sign in required.'});
@@ -65,9 +83,9 @@ export function createHandler({env=process.env,request=fetch}={}){
      if(typeof b.id!=='string'||!UUID.test(b.id)||!Number.isSafeInteger(b.revision)||b.revision<1||b.revision>=2147483647)return reply(400,{ok:false,error:'Invalid draft reference.'});
      let changes={revision:b.revision+1};
      if(b.action==='update_blog'){
-      const input=draftInput({kind:'blog',title:b.title,body:b.body});
-      if(!input)return reply(400,{ok:false,error:'Enter a title and content.'});
-      changes={...changes,title:input.title,body:input.body};
+      const input=draftInput({kind:'blog',title:b.title,body:b.body}), layout=normalizeBlogLayout(b.blog_layout);
+      if(!input||!layout||!ownBlogAssets(layout,user)) return reply(400,{ok:false,error:'Check the title, content, and media links.'});
+      changes={...changes,title:input.title,body:input.body,...(b.blog_layout!==undefined?{blog_layout:layout}:{})};
      }else if(b.action==='remove_blog')changes.archived_at=new Date().toISOString();
      else changes.published_at=new Date().toISOString();
      const path='/rest/v1/studio_drafts?id=eq.'+b.id+'&author_id=eq.'+user.id+'&kind=eq.blog&revision=eq.'+b.revision+'&archived_at=is.null&published_at=is.null';
@@ -80,6 +98,7 @@ export function createHandler({env=process.env,request=fetch}={}){
     if(b.action==='save_draft'){
      const token=tokenFrom(req),user=await authorized(token);if(!user)return reply(401,{ok:false,error:'Sign in required.'});
      const input=draftInput(b);if(!input)return reply(400,{ok:false,error:'Invalid draft.'});
+     if(cfg.isolated&&input.kind==='blog'&&b.blog_layout!==undefined){const layout=normalizeBlogLayout(b.blog_layout);if(!layout||!ownBlogAssets(layout,user))return reply(400,{ok:false,error:'Check your content blocks and media links.'});input.blog_layout=layout;}
      const r=await call('/rest/v1/studio_drafts',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',Prefer:'return=representation'},body:JSON.stringify(input)});
      if(!r.ok)return reply(503,{ok:false,error:'Draft was not saved.'});
      const rows=await r.json();if(!Array.isArray(rows)||rows.length!==1)return reply(503,{ok:false,error:'Draft receipt unavailable.'});
@@ -138,16 +157,35 @@ export function createHandler({env=process.env,request=fetch}={}){
    if(!user)return reply(401,{ok:false,error:'Sign in required.'});
    const tab=req.query?.tab;
    if(tab==='session')return reply(200,{ok:true,role:user.app_metadata.rooted_admin_role});
+   if(tab==='blog_media'){
+    if(!cfg.isolated||typeof req.query?.asset!=='string'||!blogAssetPattern.test(req.query.asset))return reply(404,{ok:false});
+    const path='/object/sign/'+BLOG_BUCKET+'/'+req.query.asset;
+    const r=await call('/storage/v1'+path,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({expiresIn:60})});
+    if(!r.ok)return reply(404,{ok:false});
+    const data=await r.json(),sign=data.signedURL??data.signedUrl;
+    if(typeof sign!=='string'||!sign.startsWith(path+'?'))return reply(404,{ok:false});
+    const url=new URL(cfg.project+'/storage/v1'+sign);
+    if(url.origin!==cfg.project||url.pathname!=='/storage/v1'+path||!url.searchParams.has('token'))return reply(404,{ok:false});
+    res.setHeader('Location',url.href);res.setHeader('Referrer-Policy','no-referrer');
+    res.status(302);return res.end();
+   }
+   if(tab==='published_preview_site'){
+    if(!cfg.isolated)return reply(404,{ok:false});
+    const r=await call('/rest/v1/studio_blog_preview_posts?select=id,title,body,blog_layout,published_at&order=published_at.desc,id.desc&limit=50',{headers:{Authorization:'Bearer '+token}});
+    if(!r.ok)return reply(503,{ok:false,error:'Preview blog unavailable.'});
+    const rows=await r.json();
+    return Array.isArray(rows)?reply(200,{ok:true,rows}):reply(503,{ok:false});
+   }
    if(tab==='preview_blog'){
     if(!cfg.isolated)return reply(404,{ok:false});
-    const r=await call('/rest/v1/studio_drafts?select=id,title,body,published_at&kind=eq.blog&published_at=not.is.null&archived_at=is.null&author_id=eq.'+user.id+'&order=published_at.desc,id.desc&limit=50',{headers:{Authorization:'Bearer '+token}});
+    const r=await call('/rest/v1/studio_drafts?select=id,title,body,blog_layout,published_at&kind=eq.blog&published_at=not.is.null&archived_at=is.null&author_id=eq.'+user.id+'&order=published_at.desc,id.desc&limit=50',{headers:{Authorization:'Bearer '+token}});
     if(!r.ok)return reply(503,{ok:false,error:'Test posts unavailable.'});
     const rows=await r.json();return Array.isArray(rows)?reply(200,{ok:true,rows}):reply(503,{ok:false});
    }
    if(tab==='drafts'){
     const kind=req.query?.kind;if(!KINDS.has(kind))return reply(400,{ok:false});
     const lifecycle=cfg.isolated&&kind==='blog';
-    const r=await call('/rest/v1/studio_drafts?select=id,kind,title,body,media_url,created_at'+(lifecycle?',revision':'')+'&kind=eq.'+kind+(lifecycle?'&archived_at=is.null&published_at=is.null':'')+'&order=created_at.desc,id.desc&limit=50',{headers:{Authorization:'Bearer '+token}});
+    const r=await call('/rest/v1/studio_drafts?select=id,kind,title,body,media_url,created_at'+(lifecycle?',revision,blog_layout':'')+'&kind=eq.'+kind+(lifecycle?'&archived_at=is.null&published_at=is.null':'')+'&order=created_at.desc,id.desc&limit=50',{headers:{Authorization:'Bearer '+token}});
     if(!r.ok)return reply(503,{ok:false,error:'Drafts unavailable.'});
     const rows=await r.json();return Array.isArray(rows)?reply(200,{ok:true,rows}):reply(503,{ok:false});
    }

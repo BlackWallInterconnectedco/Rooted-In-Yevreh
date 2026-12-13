@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Rooted in Yevreh | Test Blog</title><style>
+*{box-sizing:border-box}body{margin:0;background:#07132e;color:#fff6e8;font:17px/1.6 system-ui}main,header{max-width:800px;margin:auto;padding:24px clamp(14px,4vw,34px)}header{padding-top:30px;border-bottom:1px solid #8c7447}header img{width:100px}header h1{font-family:Georgia,serif}a{color:#efcf89}main article+article{margin-top:26px}main img,main video{max-width:100%}
+</style></head><body><header><img src="/gold_tree_and_rooted_in_yevreh_logo.webp" alt="Rooted in Yevreh"><p>HE WILL CREATE · ISOLATED PREVIEW</p><h1>Rooted in Yevreh Blog</h1><a href="/admin/">Return to Creator Studio</a></header><main id="posts" aria-live="polite">Loading test posts…</main><script type="module">
+import {renderBlogPost} from "/assets/blog-layout.mjs";
+const view=document.querySelector('#posts');
+try{const r=await fetch('/api/admin-records?tab=published_preview_site',{credentials:'same-origin',cache:'no-store'});
+ if(r.status===401){view.textContent='Sign in to Creator Studio to read this protected test blog.';}
+ else if(!r.ok){view.textContent='The test blog is temporarily unavailable.';}
+ else{const p=await r.json();const wanted=decodeURIComponent(location.hash.slice(1));const rows=wanted?p.rows.filter(x=>x.id===wanted):p.rows;
+ if(rows.length)view.innerHTML=rows.map(x=>renderBlogPost(x)).join('');else view.textContent=wanted?'That test post is not available.':'No posts have been published to the test site yet.';}
+}catch{view.textContent='The test blog is temporarily unavailable.';}
+</script></body></html>
