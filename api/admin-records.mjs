@@ -57,6 +57,26 @@ export function createHandler({env=process.env,request=fetch}={}){
      if(token){try{await call('/auth/v1/logout?scope=local',{method:'POST',headers:{Authorization:'Bearer '+token}});}catch{}}
      return reply(200,{ok:true});
     }
+
+    if(['update_blog','remove_blog','publish_blog'].includes(b.action)){
+     if(!cfg.isolated)return reply(404,{ok:false,error:'Blog workflow is unavailable here.'});
+     const token=tokenFrom(req),user=await authorized(token);if(!user)return reply(401,{ok:false,error:'Sign in required.'});
+     if(b.action==='publish_blog'&&user.app_metadata.rooted_admin_role!=='owner')return reply(403,{ok:false,error:'Owner access required to publish.'});
+     if(typeof b.id!=='string'||!UUID.test(b.id)||!Number.isSafeInteger(b.revision)||b.revision<1||b.revision>=2147483647)return reply(400,{ok:false,error:'Invalid draft reference.'});
+     let changes={revision:b.revision+1};
+     if(b.action==='update_blog'){
+      const input=draftInput({kind:'blog',title:b.title,body:b.body});
+      if(!input)return reply(400,{ok:false,error:'Enter a title and content.'});
+      changes={...changes,title:input.title,body:input.body};
+     }else if(b.action==='remove_blog')changes.archived_at=new Date().toISOString();
+     else changes.published_at=new Date().toISOString();
+     const path='/rest/v1/studio_drafts?id=eq.'+b.id+'&author_id=eq.'+user.id+'&kind=eq.blog&revision=eq.'+b.revision+'&archived_at=is.null&published_at=is.null';
+     const r=await call(path,{method:'PATCH',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',Prefer:'return=representation'},body:JSON.stringify(changes)});
+     if(!r.ok)return reply(503,{ok:false,error:'The draft change could not be saved. Try again.'});
+     const rows=await r.json();
+     if(!Array.isArray(rows)||rows.length!==1)return reply(409,{ok:false,error:'This draft changed or is no longer available. Refresh the list and try again.'});
+     return reply(200,{ok:true,id:rows[0].id,revision:rows[0].revision});
+    }
     if(b.action==='save_draft'){
      const token=tokenFrom(req),user=await authorized(token);if(!user)return reply(401,{ok:false,error:'Sign in required.'});
      const input=draftInput(b);if(!input)return reply(400,{ok:false,error:'Invalid draft.'});
@@ -118,9 +138,16 @@ export function createHandler({env=process.env,request=fetch}={}){
    if(!user)return reply(401,{ok:false,error:'Sign in required.'});
    const tab=req.query?.tab;
    if(tab==='session')return reply(200,{ok:true,role:user.app_metadata.rooted_admin_role});
+   if(tab==='preview_blog'){
+    if(!cfg.isolated)return reply(404,{ok:false});
+    const r=await call('/rest/v1/studio_drafts?select=id,title,body,published_at&kind=eq.blog&published_at=not.is.null&archived_at=is.null&author_id=eq.'+user.id+'&order=published_at.desc,id.desc&limit=50',{headers:{Authorization:'Bearer '+token}});
+    if(!r.ok)return reply(503,{ok:false,error:'Test posts unavailable.'});
+    const rows=await r.json();return Array.isArray(rows)?reply(200,{ok:true,rows}):reply(503,{ok:false});
+   }
    if(tab==='drafts'){
     const kind=req.query?.kind;if(!KINDS.has(kind))return reply(400,{ok:false});
-    const r=await call('/rest/v1/studio_drafts?select=id,kind,title,body,media_url,created_at&kind=eq.'+kind+'&order=created_at.desc,id.desc&limit=50',{headers:{Authorization:'Bearer '+token}});
+    const lifecycle=cfg.isolated&&kind==='blog';
+    const r=await call('/rest/v1/studio_drafts?select=id,kind,title,body,media_url,created_at'+(lifecycle?',revision':'')+'&kind=eq.'+kind+(lifecycle?'&archived_at=is.null&published_at=is.null':'')+'&order=created_at.desc,id.desc&limit=50',{headers:{Authorization:'Bearer '+token}});
     if(!r.ok)return reply(503,{ok:false,error:'Drafts unavailable.'});
     const rows=await r.json();return Array.isArray(rows)?reply(200,{ok:true,rows}):reply(503,{ok:false});
    }

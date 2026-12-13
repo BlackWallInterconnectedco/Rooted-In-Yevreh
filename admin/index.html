@@ -77,12 +77,53 @@ access.addEventListener('click',async()=>{
 const overviewHero=()=>'<section class="hero" aria-labelledby="studioWelcome"><div><div class="eyebrow">Your creative sanctuary</div><h1 id="studioWelcome">Welcome to your studio.</h1><p>Faith. Creativity. Conversation. Community.</p></div></section>';
 async function liveView(offset=0){if(!live)return;const tab=active,run=++generation;view.innerHTML='<h1>'+esc(tab)+'</h1><p class="muted">Loading authorized records…</p>';try{if(tab==='Overview'&&role==='support'){view.innerHTML=overviewHero()+'<section class="panel"><h2>Private content workspace</h2><p>Visitor records are restricted to the owner.</p><div class="stack">'+button('Blog drafts','Blog')+button('Video drafts','Videos')+button('Podcast drafts','Podcast')+button('Profile drafts','Website profile')+'</div></section>';return;}if(tab==='Overview'){const results=await Promise.all(['Meetings','Messages','Subscribers'].map(t=>api({tab:t,offset:0})));if(run!==generation)return;view.innerHTML=overviewHero()+'<p class="muted">Live read-only website activity.</p><div class="stats">'+['Meetings','Messages','Subscribers'].map((t,i)=>'<article class="tile">'+t+'<strong>'+esc(results[i].total??'—')+'</strong>'+button('View records',t)+'</article>').join('')+'</div><section class="panel"><h2>Creative tools</h2><div class="stack">'+button('Blog drafts','Blog')+button('Video drafts','Videos')+button('Podcast drafts','Podcast')+'</div></section>';return;}const data=await api({tab,offset});if(run!==generation)return;const cols=tab==='Meetings'?['name','email','purpose','requested_date','requested_time','timezone','status']:tab==='Messages'?['name','email','message','status','created_at']:['email','status','consent_at'];view.innerHTML='<h1>'+esc(tab)+'</h1><p class="muted">Live records · read only</p><section class="panel"><div class="table-wrap"><table><thead><tr>'+cols.map(c=>'<th>'+esc(c.replaceAll('_',' '))+'</th>').join('')+'</tr></thead><tbody>'+data.rows.map(row=>'<tr>'+cols.map(c=>'<td>'+esc(row[c]??'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+(data.rows.length?'':'<p class="empty">No records found.</p>')+'<div class="toolbar"><button class="secondary" id="prev" '+(offset===0?'disabled':'')+'>Previous</button><span>Records '+(data.rows.length?offset+1:0)+'–'+(offset+data.rows.length)+'</span><button class="secondary" id="next" '+(data.rows.length<50||(data.total!==null&&offset+50>=data.total)?'disabled':'')+'>Next</button></div></section>';document.querySelector('#prev').onclick=()=>liveView(offset-50);document.querySelector('#next').onclick=()=>liveView(offset+50);}catch(err){if(run!==generation)return;view.innerHTML='<h1>'+esc(tab)+'</h1><p class="note">'+esc(err.message)+'</p>';}}
 async function persistentEditor(){
- const tab=active,run=++generation,kind=({'Blog':'blog','Videos':'video','Podcast':'podcast','Website profile':'profile'})[tab];
- view.innerHTML='<h1>'+esc(tab)+'</h1><div class="two"><form class="panel editor" id="savedDraft"><h2>Create private draft</h2><label>Title<input name="title" required maxlength="120"></label><label>Content or notes<textarea name="body" required maxlength="10000"></textarea></label>'+(['video','podcast'].includes(kind)?'<label>Media link (optional)<input name="media_url" type="url" maxlength="2048"></label>':'')+'<button class="action" disabled>Save private draft</button><p class="note">Saved drafts are private. Publishing is not enabled.</p></form><section class="panel"><h2>My saved drafts</h2><div id="savedList" aria-live="polite">Loading…</div></section></div>';
- const form=document.querySelector('#savedDraft'),list=document.querySelector('#savedList'),btn=form.querySelector('button');
- async function refresh(){const data=await api({tab:'drafts',kind});if(run!==generation)return;list.innerHTML=data.rows.length?data.rows.map(d=>'<div class="item"><div><strong>'+esc(d.title)+'</strong><p style="white-space:pre-wrap">'+esc(d.body)+'</p><small>'+esc(d.media_url||'')+'</small></div><span class="tag">Private draft</span></div>').join(''):'<p class="muted">No saved drafts yet.</p>';btn.disabled=false;}
- try{await refresh();}catch(err){if(run===generation)list.textContent=err.message;}
- form.addEventListener('submit',async e=>{e.preventDefault();btn.disabled=true;try{const data=Object.fromEntries(new FormData(form));await api(null,{action:'save_draft',kind,...data});if(run!==generation)return;form.reset();notice.textContent='Private draft saved.';try{await refresh();}catch{notice.textContent='Draft saved; list refresh failed. Reopen this section.';}}catch(err){if(run===generation){notice.textContent=err.message;btn.disabled=false;}}});
+ const tab=active,run=++generation,kind=({'Blog':'blog','Videos':'video','Podcast':'podcast','Website profile':'profile'})[tab],blog=kind==='blog';
+ let drafts=[],editing=null,busy=false;
+ view.innerHTML='<h1>'+esc(tab)+'</h1><div class="two"><form class="panel editor" id="savedDraft"><h2 id="draftFormHeading">Create private draft</h2><label>Title<input name="title" required maxlength="120"></label><label>Content or notes<textarea name="body" required maxlength="10000"></textarea></label>'+(['video','podcast'].includes(kind)?'<label>Media link (optional)<input name="media_url" type="url" maxlength="2048"></label>':'')+'<button class="action" disabled>Save private draft</button><button type="button" class="secondary" id="cancelEdit" hidden>Cancel edit</button><p id="draftStatus" role="status"></p><p class="note">'+(blog?'Drafts stay private until explicitly published. Publishing here is for the test preview only.':'Saved drafts are private. Publishing is not enabled for this section.')+'</p></form><section class="panel"><h2>My saved drafts</h2><div id="savedList" aria-live="polite">Loading…</div></section>'+(blog?'<section class="panel"><h2>Published in test preview</h2><p class="note">Only visible here after secure sign-in. Not on the live website.</p><div id="testPosts" aria-live="polite">Loading…</div></section>':'')+'</div>';
+ const form=document.querySelector('#savedDraft'),list=document.querySelector('#savedList'),btn=form.querySelector('button'),cancel=document.querySelector('#cancelEdit'),heading=document.querySelector('#draftFormHeading'),status=document.querySelector('#draftStatus'),published=document.querySelector('#testPosts');
+ const title=form.querySelector('[name=title]'),body=form.querySelector('[name=body]');
+ const describe=(msg)=>{if(run===generation)status.textContent=msg;};
+ function endEdit(){editing=null;form.reset();heading.textContent='Create private draft';btn.textContent='Save private draft';cancel.hidden=true;}
+ function setBusy(value){busy=value;btn.disabled=value;cancel.disabled=value;list.querySelectorAll('button').forEach(b=>b.disabled=value);}
+ function buttons(d){
+  if(!blog)return '';
+  const attrs=' data-id="'+esc(d.id)+'"';
+  return '<div class="stack"><button class="secondary" type="button" data-draft-action="edit"'+attrs+'>Edit</button><button class="secondary" type="button" data-draft-action="remove"'+attrs+'>Remove</button>'+(role==='owner'?'<button class="action" type="button" data-draft-action="publish"'+attrs+'>Publish to test preview</button>':'')+'</div>';
+ }
+ async function refresh(){
+  const data=await api({tab:'drafts',kind});if(run!==generation)return;
+  drafts=data.rows;list.innerHTML=drafts.length?drafts.map(d=>'<article class="item"><div><strong>'+esc(d.title)+'</strong><p style="white-space:pre-wrap">'+esc(d.body)+'</p><small>'+esc(d.media_url||'')+'</small>'+buttons(d)+'</div><span class="tag">Private draft</span></article>').join(''):'<p class="muted">No saved drafts yet.</p>';
+  setBusy(busy);
+  if(published){
+   try{const posts=await api({tab:'preview_blog'});if(run!==generation)return;
+    published.innerHTML=posts.rows.length?posts.rows.map(d=>'<article class="item"><div><h3>'+esc(d.title)+'</h3><p style="white-space:pre-wrap">'+esc(d.body)+'</p></div><span class="tag">Test post</span></article>').join(''):'<p class="muted">No test posts yet.</p>';
+   }catch(err){if(run===generation)published.textContent=err.message;}
+  }
+ }
+ const refreshAfterSave=async success=>{describe(success);try{await refresh();}catch{describe(success+' The list could not refresh. Reopen this section.');}};
+ cancel.onclick=()=>{if(!busy)endEdit();};
+ list.addEventListener('click',async e=>{
+  const action=e.target.closest('button[data-draft-action]');if(!blog||busy||!action||run!==generation)return;
+  const d=drafts.find(x=>String(x.id)===action.dataset.id);if(!d)return;
+  if(action.dataset.draftAction==='edit'){
+   editing=d;title.value=d.title;body.value=d.body;heading.textContent='Edit private draft';btn.textContent='Save changes';cancel.hidden=false;describe('Editing “'+d.title+'”.');title.focus();return;
+  }
+  const publish=action.dataset.draftAction==='publish';
+  if(!publish&&action.dataset.draftAction!=='remove')return;
+  if(publish&&role!=='owner')return;
+  if(!window.confirm(publish?'Publish the saved version of “'+d.title+'” to the test preview? Nothing will go to the live site.':'Remove “'+d.title+'” from your saved drafts? It will not be permanently deleted.'))return;
+  setBusy(true);
+  try{await api(null,{action:publish?'publish_blog':'remove_blog',id:d.id,revision:d.revision});if(run!==generation)return;if(editing?.id===d.id)endEdit();await refreshAfterSave(publish?'Published to the test preview.':'Draft removed from your list.');}
+  catch(err){describe(err.message);}finally{if(run===generation)setBusy(false);}
+ });
+ form.addEventListener('submit',async e=>{
+  e.preventDefault();if(busy||btn.disabled||run!==generation)return;
+  const data=Object.fromEntries(new FormData(form));setBusy(true);
+  try{await api(null,editing?{action:'update_blog',id:editing.id,revision:editing.revision,title:data.title,body:data.body}:{action:'save_draft',kind,...data});if(run!==generation)return;const updated=Boolean(editing);endEdit();await refreshAfterSave(updated?'Draft changes saved.':'Private draft saved.');}
+  catch(err){describe(err.message);}finally{if(run===generation)setBusy(false);}
+ });
+ try{await refresh();}catch(err){if(run===generation){list.textContent=err.message;describe('Drafts did not load. Reopen this section before editing.');return;}}
+ if(run===generation)setBusy(false);
 }
 document.addEventListener('click',e=>{const b=e.target.closest('button[data-go]');if(b)open(b.dataset.go);});
 const link=new URLSearchParams(location.hash.slice(1));
