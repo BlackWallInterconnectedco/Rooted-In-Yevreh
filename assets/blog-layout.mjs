@@ -1,6 +1,9 @@
 
 const FONTS={classic:'Georgia,Times New Roman,serif',modern:'Arial,Helvetica,sans-serif',editorial:'Palatino Linotype,Book Antiqua,Georgia,serif'};
 const COLORS={navy:'#142b55',gold:'#7a521f',plum:'#653453',green:'#245647'};
+const HERO_RATIOS={wide:'16 / 9',editorial:'4 / 3',square:'1 / 1',portrait:'4 / 5'};
+const HERO_ALIGN={center:'center',top:'center top',bottom:'center bottom',left:'left center',right:'right center'};
+const HERO_FRAMES={none:'0',line:'1px solid #b7924e',double:'4px double #b7924e'};
 const TYPES=new Set(['paragraph','heading','quote','photo','video','banner','audio']);
 export const blogAssetPattern=/^[0-9a-f-]{36}\/[0-9a-f-]{36}\.(?:png|jpg|gif|webp|mp4|webm|mp3|ogg|wav|m4a)$/i;
 export const blogAssetType=(asset,t)=>t==='photo'||t==='banner'?/\.(?:png|jpg|gif|webp)$/i.test(asset):t==='video'?/\.(?:mp4|webm)$/i.test(asset):/\.(?:mp3|ogg|wav|m4a)$/i.test(asset);
@@ -27,13 +30,64 @@ export function normalizeBlogLayout(value){
    blocks.push({type:b.type,text});
   }
  }
- return {font:value.font,color:value.color,theme:value.theme==='night'?'night':'paper',blocks};
+ const h=value.hero;
+ let hero=null;
+ if(h&&typeof h==='object'&&Number.isSafeInteger(h.index)&&['photo','banner','video'].includes(blocks[h.index]?.type)){
+  const fallback=Number.isSafeInteger(h.poster)&&['photo','banner'].includes(blocks[h.poster]?.type)&&h.poster!==h.index?h.poster:null;
+  hero={index:h.index,poster:fallback,ratio:Object.hasOwn(HERO_RATIOS,h.ratio)?h.ratio:'wide',
+   align:Object.hasOwn(HERO_ALIGN,h.align)?h.align:'center',fit:h.fit==='contain'?'contain':'cover',
+   frame:Object.hasOwn(HERO_FRAMES,h.frame)?h.frame:'none',kicker:txt(h.kicker,80),
+   shade:h.shade==='soft'?'soft':'strong',credit:txt(h.credit,120)};
+ }
+ return {font:value.font,color:value.color,theme:value.theme==='night'?'night':'paper',blocks,...(hero?{hero}:{})};
 }
 const nl=s=>escBlog(s).replace(/\r?\n/g,'<br>');
+const mediaSource=b=>b?.asset?'/api/admin-records?tab=blog_media&asset='+encodeURIComponent(b.asset):b?.url??'';
+function renderHero(post,data,{email,href}){
+ const h=data.hero;if(!h)return '';
+ const b=data.blocks[h.index],video=b.type==='video';
+ const safeVideo=video&&(b.asset||/\.(mp4|webm)$/i.test(new URL(b.url).pathname));
+ const pic=video?(h.poster===null?null:data.blocks[h.poster]):b;
+ const pos=HERO_ALIGN[h.align],aspect=HERO_RATIOS[h.ratio],frame=HERO_FRAMES[h.frame];
+ if(email){
+  const source=mediaSource(pic);
+  return (source?'<img src="'+escBlog(source)+'" alt="'+escBlog(pic.alt||'')+'" width="560" style="width:100%;max-width:560px;display:block;height:auto">':'')+
+   (video?'<p><a href="'+escBlog(blogURL(href)||mediaSource(b))+'">See the video cover on the test blog</a></p>':'');
+ }
+ const crop='position:absolute;inset:0;width:100%;height:100%;object-fit:'+h.fit+';object-position:'+pos;
+ const backdrop=pic?'<img src="'+escBlog(mediaSource(pic))+'" alt="'+escBlog(pic.alt||'')+'" style="'+crop+'" referrerpolicy="no-referrer">':'';
+ const movie=safeVideo?'<video data-blog-motion muted loop playsinline preload="none" aria-hidden="true" style="'+crop+'" src="'+escBlog(mediaSource(b))+'"'+(pic?' poster="'+escBlog(mediaSource(pic))+'"':'')+'></video>':'';
+ const controls=safeVideo?'<button type="button" data-blog-motion-toggle aria-label="Play background video" style="position:absolute;right:12px;top:12px;z-index:2;border:1px solid #fff6e7;border-radius:5px;background:#101b2e;color:#fff6e7;padding:8px 12px">Play background</button>':'';
+ return '<header style="position:relative;overflow:hidden;isolation:isolate;aspect-ratio:'+aspect+';min-height:210px;border:'+frame+';border-radius:12px;background:#101b2e;display:flex;align-items:flex-end;color:#fff6e7;margin-bottom:20px">'+backdrop+movie+
+  '<div aria-hidden="true" style="position:absolute;inset:0;background:linear-gradient(0deg,'+(h.shade==='soft'?'#070b16dc,#07102036':'#070b16f3,#07102070')+')"></div>'+controls+
+  '<div style="position:relative;padding:clamp(16px,5vw,40px);width:100%;overflow-wrap:anywhere">'+(h.kicker?'<p style="font:600 12px Arial,sans-serif;letter-spacing:.12em;color:#ffdda1">'+escBlog(h.kicker)+'</p>':'')+
+  '<h1 style="font-size:clamp(26px,5vw,48px);line-height:1.12;margin:0;color:#fff6e7">'+nl(post.title)+'</h1>'+
+  (h.credit?'<p style="font:13px Arial,sans-serif;margin:10px 0 0;color:#fff3db">'+escBlog(h.credit)+'</p>':'')+
+  (video&&!safeVideo?'<p><a style="color:#ffdda1" href="'+escBlog(mediaSource(b))+'" rel="noopener noreferrer">Open cover video</a></p>':'')+'</div></header>';
+}
+export function bindBlogMotion(root){
+ for(const video of root.querySelectorAll('video[data-blog-motion]')){
+  if(video.dataset.bound)continue;video.dataset.bound='true';
+  const btn=video.parentElement.querySelector('[data-blog-motion-toggle]');if(!btn)continue;
+  video.muted=true;video.playsInline=true;video.loop=true;
+  const reduced=typeof matchMedia==='function'?matchMedia('(prefers-reduced-motion: reduce)'):null;
+  const update=()=>{const playing=!video.paused;btn.textContent=playing?'Pause background':'Play background';btn.setAttribute('aria-label',playing?'Pause background video':'Play background video');};
+  video.addEventListener('pause',update);video.addEventListener('play',update);
+  const reduce=()=>{if(reduced?.matches)video.pause();};
+  reduced?.addEventListener('change',reduce,{signal:motionSignal(root)});
+  btn.onclick=()=>{if(video.paused)video.play().catch(update);else video.pause();};
+  if(!reduced?.matches)video.play().catch(update);
+ }
+}
+const motionControllers=new WeakMap();
+function motionSignal(root){let control=motionControllers.get(root);if(!control){control=new AbortController();motionControllers.set(root,control);}return control.signal;}
+export function clearBlogMotion(root){motionControllers.get(root)?.abort();motionControllers.delete(root);}
+
 export function renderBlogPost(post,{email=false,href=null}={}){
  const data=normalizeBlogLayout(post.blog_layout)??normalizeBlogLayout(null);
  const dark=!email&&data.theme==='night';const text='color:'+(dark?'#fff6e8':'#28262a')+';line-height:1.65;font-size:16px', accent=(dark?nightColors:COLORS)[data.color],font=FONTS[data.font];const surface=dark?'#142543':'#fff9ed';
- const blocks=data.blocks.map(b=>{
+ const blocks=data.blocks.map((b,i)=>{
+  if(data.hero&&(i===data.hero.index||i===data.hero.poster))return '';
   if(b.type==='heading')return '<h2 style="color:'+accent+';line-height:1.2;margin:24px 0 8px">'+nl(b.text)+'</h2>';
   if(b.type==='quote')return '<blockquote style="margin:20px 0;padding:10px 16px;border-left:3px solid '+accent+';font-style:italic">'+nl(b.text)+'</blockquote>';
   if(b.type==='paragraph')return '<p>'+nl(b.text)+'</p>';
@@ -46,7 +100,8 @@ export function renderBlogPost(post,{email=false,href=null}={}){
   return '<figure style="margin:20px 0">'+(inline?'<video controls preload="none" playsinline style="width:100%;max-width:560px" src="'+escBlog(src)+'"></video><figcaption>'+link+'</figcaption>':link)+'</figure>';
  }).join('');
  const title='<h1 style="color:'+accent+';line-height:1.15;margin:8px 0 16px">'+nl(post.title)+'</h1>';
- const story='<div style="font-family:'+font+';'+text+'">'+title+'<p>'+nl(post.body)+'</p>'+blocks+'</div>';
+ const hero=renderHero(post,data,{email,href});
+ const story='<div style="font-family:'+font+';'+text+'">'+hero+((email||!hero)?title:'')+'<p>'+nl(post.body)+'</p>'+blocks+'</div>';
  if(!email)return '<article style="background:'+surface+';padding:clamp(14px,4vw,32px);border-radius:12px;overflow-wrap:anywhere">'+story+'</article>';
  const url=blogURL(href);
  const banner='<p style="font-family:Arial,sans-serif;color:#755119;font-weight:bold;letter-spacing:1px">ROOTED IN YEVREH · HE WILL CREATE</p>';
