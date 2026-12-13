@@ -45,3 +45,18 @@ test('the full-bleed backdrop uses the article control and respects reduced moti
  const video={dataset:{},paused:true,parentElement:{querySelector:()=>null},closest:()=>article,addEventListener(){},pause(){this.paused=true;},play(){assert.equal(this.muted,true);this.paused=false;return Promise.resolve();}};
  const root={querySelectorAll:()=>[video]};try{bindBlogMotion(root);assert.equal(video.paused,true);control.onclick();assert.equal(video.paused,false);assert.equal(video.loop,true);control.onclick();assert.equal(video.paused,true);}finally{clearBlogMotion(root);globalThis.matchMedia=before;}
 });
+test('independent writing colors, zero-percent tint, and no border survive normalization and render without fading the letters',()=>{
+ const layout={...blogTemplateDefaults('reflection'),glass:true,writing:{title:'#DFCCAA',body:'#123456',opacity:0,border:'none'}};
+ const normal=normalizeBlogLayout(layout);assert.deepEqual(normalizeBlogLayout(normal).writing,{title:'#dfccaa',body:'#123456',opacity:0,border:'none'});
+ const out=renderBlogPost({title:'A sharp title',body:'A readable story',blog_layout:normal});assert.match(out,/data-blog-glass-panel.*background:rgba\(255,249,237,0\).*backdrop-filter:blur\(20px\).*border:0/);assert.match(out,/<h1 style="color:#dfccaa/);assert.match(out,/color:#123456;line-height/);assert.doesNotMatch(out,/[;"]opacity:/);
+ const invalid=normalizeBlogLayout({...layout,writing:{title:'red;opacity:0',body:'#12x456',opacity:101,border:'other'}});assert.equal(invalid.writing,undefined);
+ const outline=renderBlogPost({title:'A sharp title',body:'A readable story',blog_layout:{...layout,writing:{...layout.writing,border:'line',opacity:45}}});assert.match(outline,/background:rgba\(255,249,237,0.45\).*border:1px solid/);
+});
+test('Text & Glass controls apply and save title, body, opacity, and border independently',async()=>{
+ const t=harness();await t.run;t.Q('#templateCards').onclick({target:{closest:()=>({dataset:{blogTemplate:'reflection'}})}});t.Q('[name=title]').value='Title';t.Q('[name=body]').value='Story';
+ t.Q('#storyGlass').onchange({target:{checked:true}});t.Q('#writingTitleColor').oninput({target:{value:'#ffffff'}});t.Q('#writingBodyColor').oninput({target:{value:'#888888'}});t.Q('#writingOpacity').oninput({target:{value:'42'}});t.Q('#writingBorder').onchange({target:{value:'none'}});
+ assert.equal(t.Q('#writingOpacityReadout').textContent,'42%');assert.equal(t.Q('#canvasStage').dataset.writingBorder,'none');
+ t.Q('#showSite').onclick();assert.match(t.Q('#articlePreview').innerHTML,/0\.42\).*border:0.*color:#ffffff/);t.Q('#backToWriting').onclick();
+ await t.Q('#savedDraft').onsubmit({preventDefault(){}});assert.deepEqual(t.requests.find(x=>x.action==='save_draft').blog_layout.writing,{title:'#ffffff',body:'#888888',opacity:42,border:'none'});
+ t.Q('#resetWritingStyle').onclick();assert.equal(t.Q('#canvasStage').dataset.writingBorder,'');
+});
