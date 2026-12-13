@@ -28,6 +28,14 @@ export function blogURL(value){
  const v=txt(value,1600);
  try{const u=new URL(v);return u.protocol==='https:'&&!u.username&&!u.password?u.href:null;}catch{return null;}
 }
+const textHex=v=>typeof v==='string'&&/^#[a-f0-9]{6}$/i.test(v)?v.toLowerCase():null;
+function textDesign(input){
+ if(!input||typeof input!=='object'||Array.isArray(input))return null;
+ const title=textHex(input.title),body=textHex(input.body),opacity=Number.isInteger(input.opacity)&&input.opacity>=0&&input.opacity<=100?input.opacity:null;
+ const border=['none','line'].includes(input.border)?input.border:null;
+ const out={...(title?{title}:{}),...(body?{body}:{}),...(opacity!==null?{opacity}:{}),...(border?{border}:{})};
+ return Object.keys(out).length?out:null;
+}
 const STORY_ALIGN=new Set(['left','center','right','full']);
 export const storyParagraphs=text=>String(text??'').split(/\r?\n[ \t]*\r?\n+/).map(x=>x.trim()).filter(Boolean);
 export function storyPositionAt(text,caret){
@@ -59,7 +67,7 @@ export function normalizeBlogLayout(value){
    frame:Object.hasOwn(HERO_FRAMES,h.frame)?h.frame:'none',kicker:txt(h.kicker,80),
    shade:h.shade==='soft'?'soft':'strong',credit:txt(h.credit,120)};
  }
- const template=blogTemplate(value.template);return {font:value.font,color:value.color,theme:value.theme==='night'?'night':'paper',...(value.glass===true?{glass:true}:{}),blocks,...(template?{template:template.id,templateCover:Boolean(template.art&&value.templateCover!==false)}:{}),...(hero?{hero}:{})};
+ const template=blogTemplate(value.template),writing=textDesign(value.writing);return {font:value.font,color:value.color,theme:value.theme==='night'?'night':'paper',...(value.glass===true?{glass:true}:{}),...(writing?{writing}:{}),blocks,...(template?{template:template.id,templateCover:Boolean(template.art&&value.templateCover!==false)}:{}),...(hero?{hero}:{})};
 }
 const nl=s=>escBlog(s).replace(/\r?\n/g,'<br>');
 const mediaSource=b=>b?.asset?'/api/admin-records?tab=blog_media&asset='+encodeURIComponent(b.asset):b?.url??'';
@@ -104,7 +112,7 @@ function renderHero(post,data,{email,href}){
  return '<header style="position:relative;overflow:hidden;isolation:isolate;aspect-ratio:'+aspect+';min-height:'+'210px'+';border:'+frame+';border-radius:12px;background:#101b2e;display:flex;align-items:flex-end;color:#fff6e7;'+'margin-bottom:20px'+'">'+backdrop+movie+
   '<div aria-hidden="true" style="position:absolute;inset:0;background:linear-gradient(0deg,'+(h.shade==='soft'?'#070b16dc,#07102036':'#070b16f3,#07102070')+')"></div>'+controls+
   '<div style="position:relative;padding:clamp(16px,5vw,40px);width:100%;overflow-wrap:anywhere">'+(h.kicker?'<p style="font:600 12px Arial,sans-serif;letter-spacing:.12em;color:#ffdda1">'+escBlog(h.kicker)+'</p>':'')+
-  '<h1 style="font-size:clamp(26px,5vw,48px);line-height:1.12;margin:0;color:#fff6e7">'+nl(post.title)+'</h1>'+
+  '<h1 style="font-size:clamp(26px,5vw,48px);line-height:1.12;margin:0;color:'+(data.writing?.title||'#fff6e7')+'">'+nl(post.title)+'</h1>'+
   (h.credit?'<p style="font:13px Arial,sans-serif;margin:10px 0 0;color:#fff3db">'+escBlog(h.credit)+'</p>':'')+
   (video&&!safeVideo?'<p><a style="color:#ffdda1" href="'+escBlog(mediaSource(b))+'" rel="noopener noreferrer">Open cover video</a></p>':'')+'</div></header>';
 }
@@ -130,7 +138,7 @@ export function clearBlogMotion(root){motionControllers.get(root)?.abort();motio
 
 export function renderBlogPost(post,{email=false,href=null}={}){
  const data=normalizeBlogLayout(post.blog_layout)??normalizeBlogLayout(null);
- const dark=!email&&data.theme==='night';const text='color:'+(dark?'#fff6e8':'#28262a')+';line-height:1.65;font-size:16px', accent=(dark?nightColors:COLORS)[data.color],font=FONTS[data.font];const surface=dark?'#142543':'#fff9ed';
+ const dark=!email&&data.theme==='night',writing=email?{}:(data.writing??{});const text='color:'+(writing.body||(dark?'#fff6e8':'#28262a'))+';line-height:1.65;font-size:16px', accent=(dark?nightColors:COLORS)[data.color],font=FONTS[data.font];const surface=dark?'#142543':'#fff9ed';
  const renderBlock=(b,i)=>{
   if(data.hero&&(i===data.hero.index||i===data.hero.poster))return '';
   if(b.type==='heading')return '<h2 style="color:'+accent+';line-height:1.2;margin:24px 0 8px">'+nl(b.text)+'</h2>';
@@ -155,7 +163,7 @@ export function renderBlogPost(post,{email=false,href=null}={}){
   else trailing.push(rendered);
  }
  const storyBody=slots[0].join('')+paragraphs.map((p,i)=>'<p>'+nl(p)+'</p>'+slots[i+1].join('')).join('')+trailing.join('');
- const title='<h1 style="color:'+accent+';line-height:1.15;margin:8px 0 16px">'+nl(post.title)+'</h1>';
+ const title='<h1 style="color:'+(writing.title||accent)+';line-height:1.15;margin:8px 0 16px">'+nl(post.title)+'</h1>';
  const hero=renderHero(post,data,{email,href});
  const story='<div style="font-family:'+font+';'+text+'">'+hero+((email||!hero)?title:'')+storyBody+'</div>';
  if(!email&&data.glass&&hero){
@@ -164,19 +172,20 @@ export function renderBlogPost(post,{email=false,href=null}={}){
   const video=cover?.type==='video'&&(cover.asset||/\.(mp4|webm)$/i.test(new URL(cover.url).pathname))?mediaSource(cover):null;
   const layer=renderBlogGlassBackdrop(still,video,{sticky:true,primary:true,position:HERO_ALIGN[data.hero?.align]});
   if(layer){
-   const tint=dark?'rgba(12,28,52,.70)':'rgba(255,249,237,.76)';
+   const alpha=writing.opacity===undefined?(dark?.70:.76):writing.opacity/100;
+   const tint='rgba('+(dark?'12,28,52':'255,249,237')+','+alpha+')',edge=writing.border==='line'?'border:1px solid rgba(218,188,122,.7);':writing.border==='none'?'border:0;':'';
    const openSpace={wide:'25svh',editorial:'30svh',square:'35svh',portrait:'40svh'}[data.hero?.ratio||'wide'];
    const frame=HERO_FRAMES[data.hero?.frame]||'0';
    const control=video?'<button type="button" data-blog-motion-toggle aria-label="Play background video" style="position:absolute;right:16px;top:16px;z-index:3;border:1px solid #fff6e7;border-radius:30px;background:rgba(15,27,48,.84);color:#fff6e7;padding:8px 12px">Play background</button>':'';
    const kicker=data.hero?.kicker||blogTemplate(data.template)?.kicker;
    return '<article data-blog-glass style="position:relative;isolation:isolate;min-height:85svh;overflow:clip;background:'+surface+';border-radius:12px;border:'+frame+';overflow-wrap:anywhere">'+layer+control+
     '<div style="position:relative;padding:clamp(140px,'+openSpace+',390px) clamp(16px,6vw,70px) clamp(24px,7vh,64px);font-family:'+font+';'+text+'">'+
-    '<section aria-label="Story" data-blog-glass-panel style="max-width:680px;box-sizing:border-box;margin:0 auto;background:'+tint+';backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);padding:clamp(20px,5vw,46px)">'+
+    '<section aria-label="Story" data-blog-glass-panel style="max-width:680px;box-sizing:border-box;margin:0 auto;background:'+tint+';backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);'+edge+'padding:clamp(20px,5vw,46px)">'+
     (kicker?'<p style="color:'+accent+';font-size:12px;letter-spacing:.12em;font-weight:700">'+nl(kicker)+'</p>':'')+title+storyBody+
     (data.hero?.credit?'<small>'+nl(data.hero.credit)+'</small>':'')+'</section></div></article>';
   }
  }
- if(!email)return '<article style="background:'+surface+';padding:clamp(14px,4vw,32px);border-radius:12px;overflow-wrap:anywhere">'+story+'</article>';
+ if(!email)return '<article style="background:'+surface+';padding:clamp(14px,4vw,32px);border-radius:12px;overflow-wrap:anywhere'+(writing.border==='line'?';border:1px solid #b7924e':writing.border==='none'?';border:0':'')+'">'+story+'</article>';
  const url=blogURL(href);
  const banner='<p style="font-family:Arial,sans-serif;color:#755119;font-weight:bold;letter-spacing:1px">ROOTED IN YEVREH · HE WILL CREATE</p>';
  return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5ead7"><tr><td align="center"><table role="presentation" width="100%" cellpadding="24" cellspacing="0" style="max-width:620px;background:#fff9ed"><tr><td>'+banner+story+(url?'<p><a style="color:'+accent+'" href="'+escBlog(url)+'">Read on the website</a></p>':'')+'<p style="color:#514d4b;font:13px Arial,sans-serif">Test email preview only. No subscribers have been contacted.</p></td></tr></table></td></tr></table>';
