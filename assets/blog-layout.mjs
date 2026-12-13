@@ -28,6 +28,12 @@ export function blogURL(value){
  const v=txt(value,1600);
  try{const u=new URL(v);return u.protocol==='https:'&&!u.username&&!u.password?u.href:null;}catch{return null;}
 }
+const STORY_ALIGN=new Set(['left','center','right','full']);
+export const storyParagraphs=text=>String(text??'').split(/\r?\n[ \t]*\r?\n+/).map(x=>x.trim()).filter(Boolean);
+export function storyPositionAt(text,caret){
+ const story=String(text??'');const pos=Number.isSafeInteger(caret)?Math.max(0,Math.min(story.length,caret)):story.length;
+ return Math.min(200,storyParagraphs(story.slice(0,pos)).length);
+}
 export function normalizeBlogLayout(value){
  if(value===undefined||value===null)return {font:'classic',color:'navy',theme:'paper',blocks:[]};
  if(typeof value!=='object'||Array.isArray(value)||!Object.hasOwn(FONTS,value.font)||!Object.hasOwn(COLORS,value.color)||!Array.isArray(value.blocks)||value.blocks.length>10)return null;
@@ -38,7 +44,7 @@ export function normalizeBlogLayout(value){
    const asset=typeof b.asset==='string'&&blogAssetPattern.test(b.asset)&&blogAssetType(b.asset,b.type)?b.asset:null;
    const url=asset?null:blogURL(b.url),caption=txt(b.caption,240),alt=txt(b.alt,180),picture=['photo','banner'].includes(b.type);
    if((!url&&!asset)||(picture&&!alt))return null;
-   blocks.push({type:b.type,...(asset?{asset}:{url}),caption,...(picture?{alt}:{})});
+   blocks.push({type:b.type,...(asset?{asset}:{url}),caption,...(picture?{alt}:{}),...(Number.isSafeInteger(b.anchor)&&b.anchor>=0&&b.anchor<=200?{anchor:b.anchor}:{}),...(STORY_ALIGN.has(b.alignment)?{alignment:b.alignment}:{})});
   }else{
    const text=txt(b.text,b.type==='heading'?120:1800);if(!text)return null;
    blocks.push({type:b.type,text});
@@ -103,7 +109,7 @@ export function clearBlogMotion(root){motionControllers.get(root)?.abort();motio
 export function renderBlogPost(post,{email=false,href=null}={}){
  const data=normalizeBlogLayout(post.blog_layout)??normalizeBlogLayout(null);
  const dark=!email&&data.theme==='night';const text='color:'+(dark?'#fff6e8':'#28262a')+';line-height:1.65;font-size:16px', accent=(dark?nightColors:COLORS)[data.color],font=FONTS[data.font];const surface=dark?'#142543':'#fff9ed';
- const blocks=data.blocks.map((b,i)=>{
+ const renderBlock=(b,i)=>{
   if(data.hero&&(i===data.hero.index||i===data.hero.poster))return '';
   if(b.type==='heading')return '<h2 style="color:'+accent+';line-height:1.2;margin:24px 0 8px">'+nl(b.text)+'</h2>';
   if(b.type==='quote')return '<blockquote style="margin:20px 0;padding:10px 16px;border-left:3px solid '+accent+';font-style:italic">'+nl(b.text)+'</blockquote>';
@@ -115,10 +121,21 @@ export function renderBlogPost(post,{email=false,href=null}={}){
   if(b.type==='audio')return '<figure style="margin:20px 0">'+(!email&&playable?'<audio controls preload="none" style="width:100%" src="'+escBlog(src)+'"></audio><figcaption>'+link+'</figcaption>':link)+'</figure>';
   const inline=!email&&playable;
   return '<figure style="margin:20px 0">'+(inline?'<video controls preload="none" playsinline style="width:100%;max-width:560px" src="'+escBlog(src)+'"></video><figcaption>'+link+'</figcaption>':link)+'</figure>';
- }).join('');
+ };
+ const paragraphs=storyParagraphs(post.body),slots=Array.from({length:paragraphs.length+1},()=>[]);
+ const trailing=[];
+ for(const [i,block] of data.blocks.entries()){
+  const item=renderBlock(block,i);if(!item)continue;
+  const placement=block.alignment;
+  const sides={left:'margin:12px auto 12px 0;max-width:75%',center:'margin:12px auto;max-width:78%',right:'margin:12px 0 12px auto;max-width:75%',full:'margin:12px 0;width:100%'};
+  const rendered=(!email&&Object.hasOwn(sides,placement)?'<div style="'+sides[placement]+'">'+item+'</div>':item);
+  if(Number.isSafeInteger(block.anchor))slots[Math.min(block.anchor,paragraphs.length)].push(rendered);
+  else trailing.push(rendered);
+ }
+ const storyBody=slots[0].join('')+paragraphs.map((p,i)=>'<p>'+nl(p)+'</p>'+slots[i+1].join('')).join('')+trailing.join('');
  const title='<h1 style="color:'+accent+';line-height:1.15;margin:8px 0 16px">'+nl(post.title)+'</h1>';
  const hero=renderHero(post,data,{email,href});
- const story='<div style="font-family:'+font+';'+text+'">'+hero+((email||!hero)?title:'')+'<p>'+nl(post.body)+'</p>'+blocks+'</div>';
+ const story='<div style="font-family:'+font+';'+text+'">'+hero+((email||!hero)?title:'')+storyBody+'</div>';
  if(!email)return '<article style="background:'+surface+';padding:clamp(14px,4vw,32px);border-radius:12px;overflow-wrap:anywhere">'+story+'</article>';
  const url=blogURL(href);
  const banner='<p style="font-family:Arial,sans-serif;color:#755119;font-weight:bold;letter-spacing:1px">ROOTED IN YEVREH · HE WILL CREATE</p>';
