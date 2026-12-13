@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {BLOG_TEMPLATES,blogTemplate,blogTemplateDefaults,storyParagraphs,storyPositionAt,normalizeBlogLayout,renderBlogPost} from '../assets/blog-layout.mjs';
+import {renderBlogGlassBackdrop,bindBlogGlassMotion,clearBlogMotion,BLOG_TEMPLATES,blogTemplate,blogTemplateDefaults,storyParagraphs,storyPositionAt,normalizeBlogLayout,renderBlogPost} from '../assets/blog-layout.mjs';
 import {readFileSync} from 'node:fs';const html=readFileSync(new URL('../admin/index.html',import.meta.url),'utf8');
 const script=html.slice(html.indexOf('async function persistentEditor()'),html.indexOf("document.addEventListener('click'",html.indexOf('async function persistentEditor()')));
 test('Rooted templates round-trip as finished layouts and support a blank design',()=>{assert.equal(BLOG_TEMPLATES.length,5);for(const t of BLOG_TEMPLATES){const n=normalizeBlogLayout(blogTemplateDefaults(t.id));assert.equal(n.template,t.id);assert.equal(n.templateCover,Boolean(t.art));const output=renderBlogPost({title:'Example',body:'Words',blog_layout:n});if(t.art)assert.ok(output.includes(t.art));else assert.doesNotMatch(output,/<header/);} });
@@ -10,9 +10,32 @@ function harness(){
  const doc={querySelector:Q,getElementById:id=>Q('#'+id)};
  class WebForm{constructor(){} append(){} *[Symbol.iterator](){yield ['title',Q('[name=title]').value];yield ['body',Q('[name=body]').value];}}
  const api=async(q,b)=>{requests.push(b??q);if(b?.action==='save_draft')return {draft:{id:'draft-1',revision:1}};if(b?.action==='update_blog')return {id:'draft-1',revision:2};if(b?.action==='publish_blog')return {id:'draft-1',revision:3};return {rows:[]}};
- const exec=new Function('document','api','FormData','renderBlogPost','clearBlogMotion','bindBlogMotion','location','view','esc','normalizeBlogLayout','BLOG_TEMPLATES','blogTemplate','blogTemplateDefaults','window','storyParagraphs','storyPositionAt',`let active='Blog',role='owner',generation=0;${script};return persistentEditor();`);
- const run=exec(doc,api,WebForm,renderBlogPost,()=>{},()=>{},{origin:'https://preview.example.com'},Q('#view'),String,normalizeBlogLayout,BLOG_TEMPLATES,blogTemplate,blogTemplateDefaults,{confirm:()=>true},storyParagraphs,storyPositionAt);
+ const exec=new Function('document','api','FormData','renderBlogPost','clearBlogMotion','bindBlogMotion','location','view','esc','normalizeBlogLayout','BLOG_TEMPLATES','blogTemplate','blogTemplateDefaults','window','storyParagraphs','storyPositionAt','renderBlogGlassBackdrop','bindBlogGlassMotion',`let active='Blog',role='owner',generation=0;${script};return persistentEditor();`);
+ const run=exec(doc,api,WebForm,renderBlogPost,()=>{},()=>{},{origin:'https://preview.example.com'},Q('#view'),String,normalizeBlogLayout,BLOG_TEMPLATES,blogTemplate,blogTemplateDefaults,{confirm:()=>true},storyParagraphs,storyPositionAt,renderBlogGlassBackdrop,bindBlogGlassMotion);
  return {Q,run,requests};
 }
 test('template gallery opens first, then preset canvas, preview, and back preserve text',async()=>{const t=harness();await t.run;assert.equal(t.Q('#blogCompose').hidden,true);assert.equal(t.Q('#templateGallery').hidden,false);assert.match(t.Q('#templateCards').innerHTML,/Sunday Reflection/);t.Q('#templateCards').onclick({target:{closest:()=>({dataset:{blogTemplate:'reflection'}})}});assert.equal(t.Q('#blogCompose').hidden,false);assert.match(t.Q('#canvasBackground').innerHTML,/faith_in_the_everyday/);t.Q('[name=title]').value='Existing words';t.Q('[name=body]').value='Keep this';t.Q('#showSite').onclick();assert.equal(t.Q('#blogReview').hidden,false);assert.match(t.Q('#articlePreview').innerHTML,/Existing words/);t.Q('#backToWriting').onclick();assert.equal(t.Q('[name=body]').value,'Keep this');assert.equal(t.Q('#blogCompose').hidden,false);});
 test('save retains the selected preset and live copy; preview publish first saves the selected design',async()=>{const t=harness();await t.run;t.Q('#templateCards').onclick({target:{closest:()=>({dataset:{blogTemplate:'scripture'}})}});t.Q('[name=title]').value='Keep the title';t.Q('[name=body]').value='Keep the copy';await t.Q('#savedDraft').onsubmit({preventDefault(){}});assert.equal(t.Q('[name=title]').value,'Keep the title');assert.equal(t.requests.find(x=>x.action==='save_draft').blog_layout.template,'scripture');t.Q('#showSite').onclick();await t.Q('#publishFromReview').onclick();assert.equal(t.requests.find(x=>x.action==='publish_blog').revision,2);assert.equal(t.Q('#blogPublishedPane').hidden,false);});
+test('glass saves as opt-in; video remains clear in cover and only the story gets frost',()=>{
+ const layout={...blogTemplateDefaults('reflection'),glass:true,blocks:[{type:'video',url:'https://example.test/cover.mp4'},{type:'photo',url:'https://example.test/still.png',alt:'Cover still'}],hero:{index:0,poster:1,ratio:'portrait'}};
+ const normalized=normalizeBlogLayout(layout);assert.equal(normalizeBlogLayout(normalized).glass,true);assert.equal(normalized.hero.ratio,'portrait');
+ const post={title:'Look upward',body:'A paragraph worth reading.',blog_layout:normalized};
+ const page=renderBlogPost(post);
+ const [before,after]=page.split('<section aria-label="Story"');
+ assert.match(before,/<header.*aspect-ratio:4 \/ 5.*data-blog-motion /);assert.doesNotMatch(before,/backdrop-filter/);
+ assert.equal((page.match(/cover\.mp4/g)||[]).length,2);
+ assert.match(before,/data-blog-glass-video muted loop playsinline/);
+ assert.match(after,/backdrop-filter:blur\(12px\).*A paragraph worth reading/);
+ const email=renderBlogPost(post,{email:true});assert.doesNotMatch(email,/<video|data-blog-glass/);assert.match(email,/still\.png/);
+ assert.doesNotMatch(renderBlogPost({...post,blog_layout:{...layout,glass:false}}),/data-blog-glass/);
+ assert.doesNotMatch(renderBlogPost({...post,blog_layout:{...layout,glass:'true'}}),/data-blog-glass/);
+ const still=renderBlogPost({...post,blog_layout:{...layout,hero:{index:1}}});assert.match(still,/data-blog-glass-layer.*still\.png/);assert.doesNotMatch(still,/data-blog-glass-video|data-blog-motion /);
+});
+test('glass motion follows the one cover control, keeps silent and pauses on cleanup',()=>{
+ class Media extends EventTarget{constructor(){super();this.paused=true;this.readyState=4;this.currentTime=0;}play(){this.paused=false;this.dispatchEvent(new Event('playing'));return Promise.resolve();}pause(){this.paused=true;this.dispatchEvent(new Event('pause'));}}
+ const cover=new Media(),mirror=new Media(),root={};bindBlogGlassMotion(root,cover,mirror);
+ assert.equal(mirror.paused,true);cover.currentTime=4;cover.play();assert.equal(mirror.currentTime,4);assert.equal(mirror.paused,false);assert.equal(mirror.muted,true);assert.equal(mirror.loop,true);
+ cover.pause();assert.equal(mirror.paused,true);cover.play();assert.equal(mirror.paused,false);
+ clearBlogMotion(root);assert.equal(mirror.paused,true);cover.play();assert.equal(mirror.paused,true);
+});
+test('the composer checkbox previews and saves glass with an existing Rooted cover',async()=>{const t=harness();await t.run;t.Q('#templateCards').onclick({target:{closest:()=>({dataset:{blogTemplate:'reflection'}})}});t.Q('[name=title]').value='Clear cover';t.Q('[name=body]').value='Frosted story';t.Q('#storyGlass').onchange({target:{checked:true}});assert.match(t.Q('#canvasGlassLayer').innerHTML,/faith_in_the_everyday/);t.Q('#showSite').onclick();assert.match(t.Q('#articlePreview').innerHTML,/data-blog-glass/);t.Q('#backToWriting').onclick();await t.Q('#savedDraft').onsubmit({preventDefault(){}});assert.equal(t.requests.find(x=>x.action==='save_draft').blog_layout.glass,true);t.Q('#storyGlass').onchange({target:{checked:false}});assert.equal(t.Q('#canvasGlassLayer').innerHTML,'');});
