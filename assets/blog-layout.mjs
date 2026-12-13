@@ -4,6 +4,20 @@ const COLORS={navy:'#142b55',gold:'#7a521f',plum:'#653453',green:'#245647'};
 const HERO_RATIOS={wide:'16 / 9',editorial:'4 / 3',square:'1 / 1',portrait:'4 / 5'};
 const HERO_ALIGN={center:'center',top:'center top',bottom:'center bottom',left:'left center',right:'right center'};
 const HERO_FRAMES={none:'0',line:'1px solid #b7924e',double:'4px double #b7924e'};
+
+export const BLOG_TEMPLATES=Object.freeze([
+ Object.freeze({id:'reflection',name:'Sunday Reflection',mood:'Warm ivory · classic serif',sample:'Grace in the ordinary',kicker:'A SUNDAY REFLECTION',font:'classic',theme:'paper',color:'gold',frame:'line',art:'/faith_in_the_everyday_blog_card.webp'}),
+ Object.freeze({id:'scripture',name:'Scripture Study',mood:'Royal navy · editorial serif',sample:'A word for the week',kicker:'SCRIPTURE STUDY',font:'editorial',theme:'night',color:'gold',frame:'double',art:'/Rooted-in-Yevreh-Inspiration-Assets-WEBP/rooted-in-inspiration/golden_tree_of_wisdom_and_light.webp'}),
+ Object.freeze({id:'story',name:'Story & Testimony',mood:'Warm ivory · deep green',sample:'Rooted in purpose',kicker:'STORY & TESTIMONY',font:'editorial',theme:'paper',color:'green',frame:'none',art:'/rooted_in_purpose_blog_card.webp'}),
+ Object.freeze({id:'studio',name:'From the Studio',mood:'Evening navy · clean sans',sample:'Behind the microphone',kicker:'FROM THE STUDIO',font:'modern',theme:'night',color:'navy',frame:'line',art:'/behind_the_mic_podcast_reflections.webp'}),
+ Object.freeze({id:'blank',name:'Start from scratch',mood:'A blank writing canvas',sample:'Your story',kicker:'',font:'classic',theme:'paper',color:'navy',frame:'none',art:null}),
+]);
+export function blogTemplate(id){return BLOG_TEMPLATES.find(t=>t.id===id)??null;}
+export function blogTemplateDefaults(id){
+ const t=blogTemplate(id);if(!t)return null;
+ return {template:t.id,templateCover:!!t.art,font:t.font,theme:t.theme,color:t.color,blocks:[]};
+}
+
 const TYPES=new Set(['paragraph','heading','quote','photo','video','banner','audio']);
 export const blogAssetPattern=/^[0-9a-f-]{36}\/[0-9a-f-]{36}\.(?:png|jpg|gif|webp|mp4|webm|mp3|ogg|wav|m4a)$/i;
 export const blogAssetType=(asset,t)=>t==='photo'||t==='banner'?/\.(?:png|jpg|gif|webp)$/i.test(asset):t==='video'?/\.(?:mp4|webm)$/i.test(asset):/\.(?:mp3|ogg|wav|m4a)$/i.test(asset);
@@ -39,13 +53,16 @@ export function normalizeBlogLayout(value){
    frame:Object.hasOwn(HERO_FRAMES,h.frame)?h.frame:'none',kicker:txt(h.kicker,80),
    shade:h.shade==='soft'?'soft':'strong',credit:txt(h.credit,120)};
  }
- return {font:value.font,color:value.color,theme:value.theme==='night'?'night':'paper',blocks,...(hero?{hero}:{})};
+ const template=blogTemplate(value.template);return {font:value.font,color:value.color,theme:value.theme==='night'?'night':'paper',blocks,...(template?{template:template.id,templateCover:Boolean(template.art&&value.templateCover!==false)}:{}),...(hero?{hero}:{})};
 }
 const nl=s=>escBlog(s).replace(/\r?\n/g,'<br>');
 const mediaSource=b=>b?.asset?'/api/admin-records?tab=blog_media&asset='+encodeURIComponent(b.asset):b?.url??'';
 function renderHero(post,data,{email,href}){
- const h=data.hero;if(!h)return '';
- const b=data.blocks[h.index],video=b.type==='video';
+ const template=blogTemplate(data.template);
+ const starter=(!data.hero&&data.templateCover&&template?.art)?template:null;
+ const h=data.hero??(starter?{ratio:'wide',align:'center',fit:'cover',frame:starter.frame,kicker:starter.kicker,shade:'strong',credit:''}:null);
+ if(!h)return '';
+ const b=starter?{type:'photo',url:starter.art,alt:''}:data.blocks[h.index],video=b.type==='video';
  const safeVideo=video&&(b.asset||/\.(mp4|webm)$/i.test(new URL(b.url).pathname));
  const pic=video?(h.poster===null?null:data.blocks[h.poster]):b;
  const pos=HERO_ALIGN[h.align],aspect=HERO_RATIOS[h.ratio],frame=HERO_FRAMES[h.frame];
