@@ -63,12 +63,12 @@ export function normalizeBlogLayout(value){
 }
 const nl=s=>escBlog(s).replace(/\r?\n/g,'<br>');
 const mediaSource=b=>b?.asset?'/api/admin-records?tab=blog_media&asset='+encodeURIComponent(b.asset):b?.url??'';
-export function renderBlogGlassBackdrop(still,video,{sticky=false}={}){
+export function renderBlogGlassBackdrop(still,video,{sticky=false,primary=false,position='center'}={}){
  if(!still&&!video)return '';
- const full='position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none';
+ const full='position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:'+(Object.values(HERO_ALIGN).includes(position)?position:'center')+';pointer-events:none';
  return '<div aria-hidden="true" data-blog-glass-layer style="position:absolute;inset:0;overflow:clip;pointer-events:none"><div style="'+(sticky?'position:sticky;top:0;height:100svh;min-height:420px':'position:absolute;inset:0')+'">'+
   (still?'<img src="'+escBlog(still)+'" alt="" referrerpolicy="no-referrer" style="'+full+'">':'')+
-  (video?'<video data-blog-glass-video muted loop playsinline preload="none" src="'+escBlog(video)+'"'+(still?' poster="'+escBlog(still)+'"':'')+' style="'+full+'"></video>':'')+'</div></div>';
+  (video?'<video '+(primary?'data-blog-motion':'data-blog-glass-video')+' muted loop playsinline preload="none" src="'+escBlog(video)+'"'+(still?' poster="'+escBlog(still)+'"':'')+' style="'+full+'"></video>':'')+'</div></div>';
 }
 export function bindBlogGlassMotion(root,primary,mirror){
  if(!primary||!mirror)return;
@@ -83,7 +83,7 @@ export function bindBlogGlassMotion(root,primary,mirror){
  signal.addEventListener('abort',stop,{once:true});
  if(!primary.paused&&primary.readyState>=3)start();
 }
-function renderHero(post,data,{email,href,seamless=false}){
+function renderHero(post,data,{email,href}){
  const template=blogTemplate(data.template);
  const starter=(!data.hero&&data.templateCover&&template?.art)?template:null;
  const h=data.hero??(starter?{ratio:'wide',align:'center',fit:'cover',frame:starter.frame,kicker:starter.kicker,shade:'strong',credit:''}:null);
@@ -101,17 +101,17 @@ function renderHero(post,data,{email,href,seamless=false}){
  const backdrop=pic?'<img src="'+escBlog(mediaSource(pic))+'" alt="'+escBlog(pic.alt||'')+'" style="'+crop+'" referrerpolicy="no-referrer">':'';
  const movie=safeVideo?'<video data-blog-motion muted loop playsinline preload="none" aria-hidden="true" style="'+crop+'" src="'+escBlog(mediaSource(b))+'"'+(pic?' poster="'+escBlog(mediaSource(pic))+'"':'')+'></video>':'';
  const controls=safeVideo?'<button type="button" data-blog-motion-toggle aria-label="Play background video" style="position:absolute;right:12px;top:12px;z-index:2;border:1px solid #fff6e7;border-radius:5px;background:#101b2e;color:#fff6e7;padding:8px 12px">Play background</button>':'';
- return '<header style="position:relative;overflow:hidden;isolation:isolate;aspect-ratio:'+aspect+';min-height:'+(seamless?'0':'210px')+';border:'+frame+';border-radius:12px;background:#101b2e;display:flex;align-items:flex-end;color:#fff6e7;'+(seamless?'margin:0 auto;width:100%;max-width:'+({wide:'780px',editorial:'665px',square:'560px',portrait:'440px'}[h.ratio])+';box-sizing:border-box':'margin-bottom:20px')+'">'+backdrop+movie+
-  '<div aria-hidden="true" style="position:absolute;inset:0;background:linear-gradient(0deg,'+(seamless?'#070b1680,transparent 42%':h.shade==='soft'?'#070b16dc,#07102036':'#070b16f3,#07102070')+')"></div>'+controls+
+ return '<header style="position:relative;overflow:hidden;isolation:isolate;aspect-ratio:'+aspect+';min-height:'+'210px'+';border:'+frame+';border-radius:12px;background:#101b2e;display:flex;align-items:flex-end;color:#fff6e7;'+'margin-bottom:20px'+'">'+backdrop+movie+
+  '<div aria-hidden="true" style="position:absolute;inset:0;background:linear-gradient(0deg,'+(h.shade==='soft'?'#070b16dc,#07102036':'#070b16f3,#07102070')+')"></div>'+controls+
   '<div style="position:relative;padding:clamp(16px,5vw,40px);width:100%;overflow-wrap:anywhere">'+(h.kicker?'<p style="font:600 12px Arial,sans-serif;letter-spacing:.12em;color:#ffdda1">'+escBlog(h.kicker)+'</p>':'')+
-  (!seamless?'<h1 style="font-size:clamp(26px,5vw,48px);line-height:1.12;margin:0;color:#fff6e7">'+nl(post.title)+'</h1>':'')+
+  '<h1 style="font-size:clamp(26px,5vw,48px);line-height:1.12;margin:0;color:#fff6e7">'+nl(post.title)+'</h1>'+
   (h.credit?'<p style="font:13px Arial,sans-serif;margin:10px 0 0;color:#fff3db">'+escBlog(h.credit)+'</p>':'')+
   (video&&!safeVideo?'<p><a style="color:#ffdda1" href="'+escBlog(mediaSource(b))+'" rel="noopener noreferrer">Open cover video</a></p>':'')+'</div></header>';
 }
 export function bindBlogMotion(root){
  for(const video of root.querySelectorAll('video[data-blog-motion]')){
   if(video.dataset.bound)continue;video.dataset.bound='true';
-  const btn=video.parentElement.querySelector('[data-blog-motion-toggle]');if(!btn)continue;
+  const btn=video.parentElement.querySelector('[data-blog-motion-toggle]')??video.closest?.('article')?.querySelector('[data-blog-motion-toggle]');if(!btn)continue;
   video.muted=true;video.playsInline=true;video.loop=true;
   const reduced=typeof matchMedia==='function'?matchMedia('(prefers-reduced-motion: reduce)'):null;
   const update=()=>{const playing=!video.paused;btn.textContent=playing?'Pause background':'Play background';btn.setAttribute('aria-label',playing?'Pause background video':'Play background video');};
@@ -162,14 +162,18 @@ export function renderBlogPost(post,{email=false,href=null}={}){
   const cover=data.blocks[data.hero?.index],poster=data.blocks[data.hero?.poster];
   const still=cover?.type==='video'?mediaSource(poster):cover?mediaSource(cover):blogTemplate(data.template)?.art;
   const video=cover?.type==='video'&&(cover.asset||/\.(mp4|webm)$/i.test(new URL(cover.url).pathname))?mediaSource(cover):null;
-  const layer=renderBlogGlassBackdrop(still,video,{sticky:true});
+  const layer=renderBlogGlassBackdrop(still,video,{sticky:true,primary:true,position:HERO_ALIGN[data.hero?.align]});
   if(layer){
-   const tint=dark?'rgba(12,28,52,.74)':'rgba(255,249,237,.78)';
-   const coverView=renderHero(post,data,{email:false,href,seamless:true});
-   return '<article data-blog-glass style="position:relative;isolation:isolate;overflow:clip;background:'+surface+';border-radius:12px;overflow-wrap:anywhere">'+layer+
-    '<div aria-hidden="true" data-blog-glass-frost style="position:absolute;inset:0;pointer-events:none;background:'+tint+';backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)"></div>'+
-    '<div style="position:relative;padding:clamp(18px,5vw,48px);font-family:'+font+';'+text+'">'+coverView+
-    '<section aria-label="Story" style="width:100%;max-width:680px;margin:clamp(22px,5vw,42px) auto 0">'+title+storyBody+'</section></div></article>';
+   const tint=dark?'rgba(12,28,52,.70)':'rgba(255,249,237,.76)';
+   const openSpace={wide:'25svh',editorial:'30svh',square:'35svh',portrait:'40svh'}[data.hero?.ratio||'wide'];
+   const frame=HERO_FRAMES[data.hero?.frame]||'0';
+   const control=video?'<button type="button" data-blog-motion-toggle aria-label="Play background video" style="position:absolute;right:16px;top:16px;z-index:3;border:1px solid #fff6e7;border-radius:30px;background:rgba(15,27,48,.84);color:#fff6e7;padding:8px 12px">Play background</button>':'';
+   const kicker=data.hero?.kicker||blogTemplate(data.template)?.kicker;
+   return '<article data-blog-glass style="position:relative;isolation:isolate;min-height:85svh;overflow:clip;background:'+surface+';border-radius:12px;border:'+frame+';overflow-wrap:anywhere">'+layer+control+
+    '<div style="position:relative;padding:clamp(140px,'+openSpace+',390px) clamp(16px,6vw,70px) clamp(24px,7vh,64px);font-family:'+font+';'+text+'">'+
+    '<section aria-label="Story" data-blog-glass-panel style="max-width:680px;box-sizing:border-box;margin:0 auto;background:'+tint+';backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);padding:clamp(20px,5vw,46px)">'+
+    (kicker?'<p style="color:'+accent+';font-size:12px;letter-spacing:.12em;font-weight:700">'+nl(kicker)+'</p>':'')+title+storyBody+
+    (data.hero?.credit?'<small>'+nl(data.hero.credit)+'</small>':'')+'</section></div></article>';
   }
  }
  if(!email)return '<article style="background:'+surface+';padding:clamp(14px,4vw,32px);border-radius:12px;overflow-wrap:anywhere">'+story+'</article>';
