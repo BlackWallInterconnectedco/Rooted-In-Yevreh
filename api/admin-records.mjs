@@ -166,6 +166,7 @@ export function createHandler({env=process.env,request=fetch}={}){
     if(typeof sign!=='string'||!sign.startsWith(path+'?'))return reply(404,{ok:false});
     const url=new URL(cfg.project+'/storage/v1'+sign);
     if(url.origin!==cfg.project||url.pathname!=='/storage/v1'+path||!url.searchParams.has('token'))return reply(404,{ok:false});
+    if(req.query?.download==='1')url.searchParams.set('download','rooted-share.'+req.query.asset.split('.').at(-1).toLowerCase());
     res.setHeader('Location',url.href);res.setHeader('Referrer-Policy','no-referrer');
     res.status(302);return res.end();
    }
