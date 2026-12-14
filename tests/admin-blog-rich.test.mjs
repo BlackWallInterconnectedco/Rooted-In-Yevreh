@@ -26,3 +26,9 @@ test('scoped upload grant verifies size, MIME, principal and response destinatio
  const bad=await setup({malicious:true}).run({body:{action:'prepare_blog_upload',mime:'image/gif',size:200}});assert.equal(bad.status,503);});
 test('media download and test blog require Studio session; route uses only isolated project',async()=>{const t=setup();assert.equal((await t.run({query:{tab:'blog_media',asset:file},anon:true})).status,401);assert.equal((await t.run({query:{tab:'published_preview_site'},anon:true})).status,401);assert.equal((await t.run({query:{tab:'blog_media',asset:'../unsafe.gif'}})).status,404);const m=await t.run({query:{tab:'blog_media',asset:file}});assert.equal(m.status,302);assert.equal(new URL(m.headers.Location).origin,origin);assert.equal((await t.run({query:{tab:'published_preview_site'}})).status,200);});
 test('a draft cannot reference an upload path belonging to another author',async()=>{const t=setup();const bad={...layout,blocks:[{type:'photo',alt:'x',asset:'33333333-3333-4333-8333-333333333333/'+file.split('/')[1]}]};const r=await t.run({body:{action:'save_draft',kind:'blog',title:'Title',body:'Fixture',blog_layout:bad}});assert.equal(r.status,400);assert.ok(!t.calls.some(x=>x.url.includes('studio_drafts')));});
+test('a generated cover poster must belong to the same draft owner',async()=>{
+ const asset=file.replace(/\.gif$/,'.jpg'),other='33333333-3333-4333-8333-333333333333/'+asset.split('/')[1],t=setup();
+ const body={action:'save_draft',kind:'blog',title:'Poster test',body:'Fixture',blog_layout:{...layout,hero:{index:1,posterAsset:other}}};
+ assert.equal((await t.run({body})).status,400);assert.ok(!t.calls.some(x=>x.url.includes('studio_drafts')));
+ body.blog_layout.hero.posterAsset=asset;assert.equal((await t.run({body})).status,201);
+});
