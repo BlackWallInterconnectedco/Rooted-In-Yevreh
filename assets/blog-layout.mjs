@@ -195,8 +195,41 @@ export function renderBlogFeed(posts,fragment=''){
  const html=rows.map((p,i)=>'<section class="reader-frame" data-reader-post="'+i+'" aria-label="'+escBlog(String(p.title||'Untitled post'))+'" tabindex="-1">'+renderBlogPost(p,{immersive:true,priority:i===initial})+'</section>').join('');
  return {html,initial,missing:false};
 }
-export function renderBlogPost(post,{email=false,href=null,thumbnail=false,immersive=false,priority=false}={}){
+const SOCIAL_CHANNELS=[
+ ['tiktok','TikTok','https://www.tiktok.com/','Use the video or photo, then review the post in TikTok.'],
+ ['instagram','Instagram','https://www.instagram.com/','Upload the cover as a photo, or use the video for a Reel.'],
+ ['facebook','Facebook','https://www.facebook.com/','Choose the Page or profile you want before publishing.'],
+ ['x','X (Twitter)','https://x.com/','Review the shorter caption and attach your cover if you want.'],
+];
+const socialExcerpt=(s,n)=>{
+ const safe=String(s??'').replace(/(?:https?:\/\/|www\.)[^\s<>]+|[a-z0-9.-]+\.vercel\.app(?:[^\s<>]*)|\/api\/admin-records[^\s<>]*/gi,'').replace(/\s+/g,' ').trim();
+ const chars=Array.from(safe);return chars.length>n?chars.slice(0,n-1).join('').trimEnd()+'…':safe;
+};
+function renderBlogSocial(post,data){
+ const hero=data.blocks[data.hero?.index],poster=posterBlock(data,data.hero);
+ const picture=hero?.type==='video'?poster:hero;
+ const fallback=data.templateCover?blogTemplate(data.template)?.art:null;
+ const assetLink=(item,label)=>{
+  const src=mediaSource(item);if(!src)return '';
+  const dest=item.asset?src+'&download=1':src;
+  const sameOrigin=src.startsWith('/');
+  return '<a class="secondary" href="'+escBlog(dest)+'" target="_blank" rel="noopener noreferrer" '+(sameOrigin?'download':'')+'>'+escBlog(sameOrigin?'Download '+label:'Open '+label+' source')+'</a>';
+ };
+ const title=socialExcerpt(post.title,96),body=socialExcerpt(post.body,260),shortBody=socialExcerpt(post.body,110);
+ const downloads=(hero?.type==='video'?assetLink(hero,'cover video'):'')+
+  (picture?assetLink(picture,hero?.type==='video'?'video still':'cover image'):fallback?assetLink({url:fallback},'template still'):'');
+ return '<div data-social-kit><p class="note">Prepare a manual share. No accounts are connected and nothing is posted by Blog Studio. Protected preview links are left out.</p>'+
+  '<label>Platform<select data-social-picker>'+SOCIAL_CHANNELS.map(([id,name])=>'<option value="'+id+'">'+escBlog(name)+'</option>').join('')+'</select></label>'+
+  '<div class="stack social-actions">'+(downloads||'<span class="muted">No cover attached. You can still copy a caption.</span>')+'</div>'+
+  SOCIAL_CHANNELS.map(([id,name,url,tip],index)=>'<section data-social-channel="'+id+'" '+(index?'hidden':'')+'><p class="muted">'+escBlog(tip)+'</p>'+
+   '<label>Caption for '+escBlog(name)+'<textarea rows="4" data-social-caption spellcheck="true">'+escBlog([title,id==='x'?shortBody:body].filter(Boolean).join('\n\n'))+'</textarea></label>'+
+   '<div class="stack social-actions"><button type="button" class="secondary" data-social-action="copy">Copy caption</button><button type="button" class="secondary" data-social-action="share" hidden>Share caption from device</button>'+
+   '<a class="action" href="'+escBlog(url)+'" target="_blank" rel="noopener noreferrer">Open '+escBlog(name)+'</a></div></section>').join('')+
+  '<p role="status" data-social-status></p></div>';
+}
+export function renderBlogPost(post,{email=false,href=null,thumbnail=false,immersive=false,priority=false,social=false}={}){
  const data=normalizeBlogLayout(post.blog_layout)??normalizeBlogLayout(null);
+ if(social&&!email)return renderBlogSocial(post,data);
  if(thumbnail&&!email)return renderBlogCard(post,data);
  const dark=!email&&data.theme==='night',writing=email?{}:(data.writing??{});
  const ink=blogWritingColors(data,{email}),accent=ink.accent;
