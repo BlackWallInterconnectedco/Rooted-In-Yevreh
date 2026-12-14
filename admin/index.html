@@ -13,6 +13,7 @@
 .story-placement{border:1px solid var(--line);padding:12px;border-radius:10px;margin:12px 0}.story-slot{border-top:1px dashed var(--line);padding:8px 0}.story-slot small{color:var(--gold)}.story-slot p{margin:2px 0 5px;color:var(--muted)}.story-media-item{padding:10px;margin:6px 0;background:#152b52;border-radius:8px;cursor:grab}.story-media-item small{display:block}.story-media-item label{display:inline-grid;min-width:110px;margin:4px 10px 4px 0}.story-media-item select{cursor:pointer}
 </style></head><body><p style="text-align:center;padding:8px;background:#292337;color:#fff;margin:0">Account test preview · No live visitor data</p><div class="shell"><aside class="rail"><div class="brand"><img src="/gold_tree_and_rooted_in_yevreh_logo.webp" alt="Rooted in Yevreh"><p>He Will Create</p></div><div class="eyebrow">Creator Studio</div><nav class="nav" id="nav" aria-label="Studio navigation" hidden></nav><footer>Secure sign-in is required.<br><a href="/">Return to preview home</a></footer></aside><main class="main"><header class="top"><div class="eyebrow">Rooted in Yevreh / Administration</div><div class="preview" id="mode">Signed out · secure sign-in required</div><button class="secondary" id="access">Secure sign in</button><a href="/" target="_blank" rel="noopener noreferrer">View website ↗</a></header><section id="view" aria-label="Dashboard content"></section><p role="status" id="notice"></p></main></div>
 <script type="module">
+import {editorialTimeZone,reviewSchedule,scheduleLabel} from '/assets/editorial-schedule.mjs';
 import {captureBlogVideoStill,normalizeBlogLayout,blogWritingColors,renderBlogPost,bindBlogMotion,clearBlogMotion,bindBlogGlassMotion,renderBlogGlassBackdrop,BLOG_TEMPLATES,blogTemplate,blogTemplateDefaults,storyParagraphs,storyPositionAt} from "/assets/blog-layout.mjs";
 const tabs=['Overview','Meetings','Messages','Subscribers','Creator Studio','Publishing','Communications','Settings'];
 const creatorTabs=new Set(['Creator Studio','Videos','Podcast','Website profile']);
@@ -53,9 +54,10 @@ async function settings(){
 }
 async function publications(){
  const run=generation;
- view.innerHTML='<h1>Website publishing</h1><section class="panel"><p>Review the exact article before it goes to the public blog. This never sends subscriber emails.</p><form id="publicReviewForm"><label>Action<select name="change"><option value="publish">Publish or update a saved article</option><option value="withdraw">Remove a published or scheduled article</option></select></label><label>Article<select name="article" required></select></label><label id="publicDateLabel">Schedule for (optional, your local time)<input type="datetime-local" name="date"></label><button class="secondary">Review article</button></form><p id="publicStatus" role="status"></p><div id="publicReviewed"></div></section>';
+ view.innerHTML='<h1>Website publishing</h1><section class="panel"><p>Review the exact article before it goes to the public blog. This never sends subscriber emails.</p><form id="publicReviewForm"><label>Action<select name="change"><option value="publish">Publish or update a saved article</option><option value="withdraw">Remove a published or scheduled article</option></select></label><label>Article<select name="article" required></select></label><label id="publicDateLabel">Schedule for (optional, device time: <span id="publicationZone"></span>)<input type="datetime-local" name="date"></label><button class="secondary">Review article</button></form><p id="publicStatus" role="status"></p><div id="publicReviewed"></div></section>';
  const form=view.querySelector('#publicReviewForm'),status=view.querySelector('#publicStatus'),panel=view.querySelector('#publicReviewed');
  const mode=form.elements.change,article=form.elements.article,date=form.elements.date,reviewButton=form.querySelector('button');
+ view.querySelector('#publicationZone').textContent=editorialTimeZone();
  let choices=[],drafts=[],posted=[];
  const load=()=>{choices=mode.value==='publish'?drafts:posted;
   article.innerHTML=choices.map((p,i)=>'<option value="'+i+'">'+esc(p.title)+'</option>').join('');
@@ -69,24 +71,26 @@ async function publications(){
  }catch(err){if(run===generation)status.textContent=err.message;return;}
  form.onsubmit=async e=>{
   e.preventDefault();const choice=choices[Number(article.value)],change=mode.value;if(!choice||reviewButton.disabled)return;
-  const when=change==='publish'&&date.value?new Date(date.value):null;
-  if(when&&(!Number.isFinite(when.getTime())||when.getTime()<=Date.now())){status.textContent='Choose a future date and time.';return;}
+  const entered=change==='publish'?date.value:'';
+  const when=entered?reviewSchedule(entered):null;
+  if(when?.error){status.textContent=when.error;return;}
   const revision=choice.revision;reviewButton.disabled=true;panel.replaceChildren();
   try{
-   const {result}=await api(null,{action:'review_site_article',id:choice.id,revision,change,publishAt:when?.toISOString()??null});
+   const {result}=await api(null,{action:'review_site_article',id:choice.id,revision,change,publishAt:when?.iso??null});
    if(run!==generation)return;
-   if(choices[Number(article.value)]?.id!==choice.id||mode.value!==change||(when&&new Date(date.value).getTime()!==when.getTime()))return;
+   if(choices[Number(article.value)]?.id!==choice.id||mode.value!==change||(change==='publish'&&date.value!==entered))return;
+   if(when&&Date.parse(result.requested_at)!==Date.parse(when.iso)){status.textContent='The scheduled time did not match. Review it again.';return;}
    const confirmButton=document.createElement('button');confirmButton.type='button';confirmButton.className='action';confirmButton.textContent=change==='withdraw'?'Confirm removal':when?'Confirm schedule':'Confirm publication';
    panel.append(confirmButton);
    const articlePreview=document.createElement('div');articlePreview.innerHTML=renderBlogPost(result,{immersive:true});
    panel.append(articlePreview);
-   status.textContent=when?'Review for '+when.toLocaleString()+'. No email will be sent.':'Review only. Nothing has changed on the public site.';
+   status.textContent=when?'Review for '+when.label+'. No email will be sent.':'Review only. Nothing has changed on the public site.';
    confirmButton.onclick=async()=>{
-    if(confirmButton.disabled||!window.confirm('Confirm this change on rootedinyevreh.com? No subscriber email will be sent.'))return;
+    if(confirmButton.disabled||!window.confirm((when?'Schedule for '+when.label+' on rootedinyevreh.com?':'Confirm this change on rootedinyevreh.com?')+' No subscriber email will be sent.'))return;
     confirmButton.disabled=true;
     try{
      const {result:receipt}=await api(null,{action:'confirm_site_article',review:result.review_id,confirm:true});if(run!==generation)return;
-     panel.replaceChildren();status.textContent=receipt.kind==='withdraw'?'Removed from the public blog.':when?'Scheduled for '+when.toLocaleString()+'.':'Published to the public blog.';
+     panel.replaceChildren();status.textContent=receipt.kind==='withdraw'?'Removed from the public blog.':when?'Scheduled for '+when.label+'.':'Published to the public blog.';
      const rows=(await api({tab:'site_publications'})).rows;if(run===generation){posted=rows;load();}
     }catch(err){if(run===generation)status.textContent=err.message;}
    };
@@ -540,7 +544,7 @@ async function persistentEditor(){
     postsForManagement=posts.rows;
     const timestamp=Date.now(),posted=posts.rows.filter(d=>Date.parse(d.published_at)<=timestamp),scheduled=posts.rows.filter(d=>Date.parse(d.published_at)>timestamp);
     document.querySelector('#scheduledSection').hidden=!scheduled.length;
-    scheduledList.innerHTML=scheduled.map(d=>'<article class="item"><div><strong>'+esc(d.title)+'</strong><p>Scheduled for '+esc(new Date(d.published_at).toLocaleString())+'</p>'+buttons(d)+'</div></article>').join('');
+    scheduledList.innerHTML=scheduled.map(d=>'<article class="item"><div><strong>'+esc(d.title)+'</strong><p>Scheduled for '+esc(scheduleLabel(d.published_at))+'</p>'+buttons(d)+'</div></article>').join('');
     published.innerHTML=posted.length?posted.map(d=>'<div>'+renderBlogPost(d,{thumbnail:true})+buttons(d)+'</div>').join(''):'<p class="muted">No test posts have been published yet.</p>';
     const socialBox=document.querySelector('#publishedSocialBox'),postPicker=document.querySelector('#socialTestPost');
     socialBox.hidden=!posted.length;
@@ -629,18 +633,18 @@ async function persistentEditor(){
   if(busy||uncertain||role!=='owner'||run!==generation)return;
   const design=readyLayout(),nextTitle=title.value.trim(),nextBody=body.value.trim();
   if(!design||!nextTitle||!nextBody){describe('Add a title and story and finish all media before publishing.');return;}
-  const when=schedule?new Date(scheduleAt.value):null;
-  if(schedule&&(!scheduleAt.value||!Number.isFinite(when.getTime())||when.getTime()<=Date.now()||localDate(when)!==scheduleAt.value)){describe('Choose a valid future date and time in your time zone.');return;}
+  const when=schedule?reviewSchedule(scheduleAt.value):null;
+  if(when?.error){describe(when.error);return;}
   const isPosted=editing?.published_at&&Date.parse(editing.published_at)<=Date.now();
   if(isPosted){if(schedule){describe('This test post is already published.');return;}return savePosted();}
-  if(!window.confirm(schedule?'Schedule this test post for '+when.toLocaleString()+'? Nothing will go live or be emailed.':'Publish to the protected test blog now? Nothing will go live or be emailed.'))return;
+  if(!window.confirm(schedule?'Schedule this test post for '+when.label+'? Nothing will go live or be emailed.':'Publish to the protected test blog now? Nothing will go live or be emailed.'))return;
   setBusy(true);let attempted=false;
   try{
    const saved=editing??await persistCurrent();if(!saved||run!==generation)return;
    attempted=true;
-   await api(null,{action:schedule?'schedule_blog':'publish_blog',id:saved.id,revision:saved.revision,existingPost:Boolean(saved.published_at),title:nextTitle,body:nextBody,blog_layout:design,...(schedule?{publishAt:when.toISOString()}:{})});
+   await api(null,{action:schedule?'schedule_blog':'publish_blog',id:saved.id,revision:saved.revision,existingPost:Boolean(saved.published_at),title:nextTitle,body:nextBody,blog_layout:design,...(schedule?{publishAt:when.iso}:{})});
    if(run!==generation)return;endEdit();stage(schedule?'drafts':'published');
-   await refreshAfterSave(schedule?'Test post scheduled.':'Published to the protected test blog.');
+   await refreshAfterSave(schedule?'Test post scheduled for '+when.label+'.':'Published to the protected test blog.');
   }catch(err){
    if(attempted&&(!err.status||err.status===409||err.status>=500)){uncertain=true;stage('review');describe('Change could not be confirmed. Check Drafts and Test posts before trying again.');}
    else describe(err.message);
