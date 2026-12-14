@@ -14,25 +14,62 @@
 </style></head><body><p style="text-align:center;padding:8px;background:#292337;color:#fff;margin:0">Account test preview · No live visitor data</p><div class="shell"><aside class="rail"><div class="brand"><img src="/gold_tree_and_rooted_in_yevreh_logo.webp" alt="Rooted in Yevreh"><p>He Will Create</p></div><div class="eyebrow">Creator Studio</div><nav class="nav" id="nav" aria-label="Studio navigation" hidden></nav><footer>Secure sign-in is required.<br><a href="/">Return to preview home</a></footer></aside><main class="main"><header class="top"><div class="eyebrow">Rooted in Yevreh / Administration</div><div class="preview" id="mode">Signed out · secure sign-in required</div><button class="secondary" id="access">Secure sign in</button><a href="/" target="_blank" rel="noopener noreferrer">View website ↗</a></header><section id="view" aria-label="Dashboard content"></section><p role="status" id="notice"></p></main></div>
 <script type="module">
 import {captureBlogVideoStill,normalizeBlogLayout,blogWritingColors,renderBlogPost,bindBlogMotion,clearBlogMotion,bindBlogGlassMotion,renderBlogGlassBackdrop,BLOG_TEMPLATES,blogTemplate,blogTemplateDefaults,storyParagraphs,storyPositionAt} from "/assets/blog-layout.mjs";
-const tabs=['Overview','Meetings','Messages','Subscribers','Creator Studio','Settings'];
+const tabs=['Overview','Meetings','Messages','Subscribers','Creator Studio','Communications','Settings'];
 const creatorTabs=new Set(['Creator Studio','Videos','Podcast','Website profile']);
 const visitorTabs=new Set(['Meetings','Messages','Subscribers']);
+const ownerTabs=new Set([...visitorTabs,'Communications']);
 const draftTabs=creatorTabs;
-let active='Overview',live=false,role=null,generation=0,sessionEpoch=0,logoutUnconfirmed=false;const nav=document.querySelector('#nav'),view=document.querySelector('#view'),notice=document.querySelector('#notice');
+let active='Overview',live=false,role=null,studioScope='test',teamAvailable=false,generation=0,sessionEpoch=0,logoutUnconfirmed=false;const nav=document.querySelector('#nav'),view=document.querySelector('#view'),notice=document.querySelector('#notice');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const button=(label,tab)=>'<button class="secondary" data-go="'+esc(tab)+'">'+esc(label)+'</button>';
 function open(tab){
  if(tab==='Blog')tab='Creator Studio';
- if(!live||(!tabs.includes(tab)&&!creatorTabs.has(tab))||(role!=='owner'&&visitorTabs.has(tab)))return;
+ if(!live||(!tabs.includes(tab)&&!creatorTabs.has(tab))||(role!=='owner'&&ownerTabs.has(tab)))return;
  generation++;active=tab;notice.textContent='';nav.hidden=false;
- nav.innerHTML=tabs.filter(t=>role==='owner'||!visitorTabs.has(t)).map(t=>'<button data-go="'+t+'" '+(t===tab||t==='Creator Studio'&&creatorTabs.has(tab)?'aria-current="page"':'')+'>'+t+'</button>').join('');render();
+ nav.innerHTML=tabs.filter(t=>role==='owner'||!ownerTabs.has(t)).map(t=>'<button data-go="'+t+'" '+(t===tab||t==='Creator Studio'&&creatorTabs.has(tab)?'aria-current="page"':'')+'>'+t+'</button>').join('');render();
 }
-function settings(){view.innerHTML='<h1>Settings & access</h1><section class="panel"><h2>Integration readiness</h2><div class="item"><div><strong>Existing website forms</strong><p class="muted">Production code contains contact, appointment and subscriber persistence.</p></div><span class="tag">Existing code</span></div><div class="item"><div><strong>Owner and team sign-in</strong><p class="muted">Server-verified identity, authorization and least-privilege roles required before real records are accessible.</p></div><span class="tag">Pending</span></div><div class="item"><div><strong>Database read access</strong><p class="muted">No production records loaded. Read-only endpoints and permission tests required.</p></div><span class="tag">Pending</span></div><div class="item"><div><strong>Publishing and communications</strong><p class="muted">Draft review, audit trail and explicit confirmation before any live action.</p></div><span class="tag">Pending</span></div></section>';}
-function render(){if(!live)return;if(draftTabs.has(active))persistentEditor();else if(active==='Overview'||visitorTabs.has(active))liveView();else settings();}
+async function settings(){
+ const run=generation;
+ view.innerHTML='<h1>Settings &amp; access</h1><section class="panel"><h2>Your access</h2><p>'+ (role==='owner'?'Owner: manage the team, read protected visitor records, and approve test publication.':'Editor: create and edit your own drafts. Visitor records, team settings, and publishing are restricted.')+'</p><p class="note">Titles and departments do not grant permissions.</p></section><section class="panel"><h2>Publishing &amp; communications</h2><p>Posts and scheduled releases go to the protected test blog only. Email previews and manual social sharing are available. Subscriber delivery is off.</p></section>'+(role==='owner'&&teamAvailable?'<section class="panel"><h2>Team management</h2><p class="note">Only verified Studio editors can be added. Revoking access preserves drafts. This does not send an invitation.</p><form id="teamForm"><label>Editor email<input name="email" type="email" maxlength="254" required></label><label>Title<input name="title" maxlength="80"></label><label>Department<input name="department" maxlength="80"></label><div class="stack"><button class="action" name="change" value="grant">Grant editor access</button><button class="secondary" name="change" value="update">Save title and department</button><button class="secondary" name="change" value="revoke">Revoke access</button></div></form><p id="teamStatus" role="status"></p><div id="teamRoster" aria-live="polite">Loading team…</div></section>':'');
+ const form=view.querySelector('#teamForm');if(!form)return;
+ const status=view.querySelector('#teamStatus'),roster=view.querySelector('#teamRoster');
+ const load=async()=>{
+  try{
+   const result=await api({tab:'team'});if(run!==generation)return;
+   roster.innerHTML=result.rows.length?result.rows.map(r=>'<article class="item"><div><strong>'+esc(r.email)+'</strong><p>'+esc([r.title,r.department].filter(Boolean).join(' · ')||'No title or department')+'</p></div><span class="tag">'+(r.active?'Editor':'Revoked')+'</span><button type="button" class="secondary" data-team-email="'+esc(r.email)+'" data-team-title="'+esc(r.title)+'" data-team-department="'+esc(r.department)+'">Select</button></article>').join(''):'<p class="muted">No managed editors yet.</p>';
+  }catch(err){if(run===generation)roster.textContent=err.message;}
+ };
+ roster.addEventListener('click',e=>{const selected=e.target.closest('[data-team-email]');if(!selected)return;for(const field of ['email','title','department'])form.elements.namedItem(field).value=selected.dataset['team'+field[0].toUpperCase()+field.slice(1)]||'';});
+ form.addEventListener('submit',async e=>{
+  e.preventDefault();const change=e.submitter?.value;if(!['grant','update','revoke'].includes(change))return;
+  const input=Object.fromEntries(new FormData(form)),buttons=[...form.querySelectorAll('button')];
+  if(change!=='update'&&!window.confirm((change==='grant'?'Grant editor access to ':'Revoke editor access for ')+input.email+'?'))return;
+  for(const b of buttons)b.disabled=true;
+  try{await api(null,{...input,change,action:'manage_team'});if(run!==generation)return;status.textContent=change==='grant'?'Verified editor added.':change==='revoke'?'Editor access revoked. Drafts were retained.':'Title and department saved.';await load();}
+  catch(err){if(run===generation)status.textContent=err.message;}
+  finally{for(const b of buttons)b.disabled=false;}
+ });
+ await load();
+}
+async function communications(){
+ const run=generation;
+ view.innerHTML='<h1>Communications</h1><section class="panel"><h2>Newsletter review</h2><p>Preview an email from an article without sending it. Subscriber delivery is off until opt-in, unsubscribe, and sender checks pass.</p><label>Test post<select id="newsletterPost"></select></label><p id="newsletterSubject" class="note"></p><div id="newsletterPreview" aria-live="polite"></div></section><section class="panel"><h2>Social sharing</h2><p>Prepare a caption and download a cover from a test post. Links to the protected test blog are not shared.</p>'+button('Open Creator Studio','Creator Studio')+'</section>';
+ const field=view.querySelector('#newsletterPost'),subject=view.querySelector('#newsletterSubject'),preview=view.querySelector('#newsletterPreview');
+ field.disabled=true;
+ try{
+  const {rows}=await api({tab:'preview_blog'});if(run!==generation)return;
+  const posts=rows.filter(row=>Date.parse(row.published_at)<=Date.now());
+  if(!posts.length){subject.textContent='Publish a test article first to preview its newsletter.';return;}
+  field.innerHTML=posts.map((p,i)=>'<option value="'+i+'">'+esc(p.title)+'</option>').join('');
+  field.onchange=()=>{const post=posts[Number(field.value)];if(!post)return;subject.textContent='Subject: '+post.title;preview.innerHTML=renderBlogPost(post,{email:true,href:location.origin+'/blog/#'+encodeURIComponent(post.id)});};
+  field.disabled=false;field.value='0';field.onchange();
+ }catch(err){if(run===generation)subject.textContent=err.message;}
+}
+function render(){if(!live)return;if(draftTabs.has(active))persistentEditor();else if(active==='Overview'||visitorTabs.has(active))liveView();else if(active==='Communications')communications();else settings();}
 const mode=document.querySelector('#mode'),access=document.querySelector('#access');
 async function api(params,body){const epoch=sessionEpoch;const r=await fetch('/api/admin-records'+(params?'?'+new URLSearchParams(params):''),{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});if(r.status===401&&live&&epoch===sessionEpoch){setLive(false);notice.textContent='Your session has expired. Please sign in again.';}const data=await r.json();if(!r.ok||!data.ok)throw Object.assign(new Error(data.error||'Request unsuccessful'),{status:r.status});return data;}
-function setLive(value,userRole=null){
- sessionEpoch++;generation++;live=value&&['owner','support'].includes(userRole);role=live?userRole:null;active='Overview';
+function setLive(value,userRole=null,features={}){
+ sessionEpoch++;generation++;live=value&&['owner','support'].includes(userRole);role=live?userRole:null;studioScope=features.scope||'test';teamAvailable=features.team===true;active='Overview';
  mode.textContent=live?'Authenticated · private drafts':'Signed out · secure sign-in required';
  access.textContent=live?'Sign out':'Secure sign in';
  if(live){open(new URLSearchParams(location.search).get('view')==='studio'?'Creator Studio':'Overview');return;} nav.hidden=true;nav.replaceChildren();loginView();
@@ -49,7 +86,7 @@ function loginView(){
   const fields=new FormData(form);btn.disabled=true;let accepted=false;
   try{
    await api(null,{action:'login',email:fields.get('email'),password:fields.get('password')});accepted=true;
-   const session=await api({tab:'session'});if(current===generation)setLive(true,session.role);
+   const session=await api({tab:'session'});if(current===generation)setLive(true,session.role,session);
   }catch(err){
    if(current!==generation)return;
    const invalid=!accepted&&err.status===401;
@@ -83,7 +120,7 @@ access.addEventListener('click',async()=>{
  finally{access.disabled=false;}
 });
 const overviewHero=()=>'<section class="hero" aria-labelledby="studioWelcome"><div><div class="eyebrow">Your creative sanctuary</div><h1 id="studioWelcome">Welcome to your studio.</h1><p>Faith. Creativity. Conversation. Community.</p></div></section>';
-async function liveView(offset=0){if(!live)return;const tab=active,run=++generation;view.innerHTML='<h1>'+esc(tab)+'</h1><p class="muted">Loading authorized records…</p>';try{if(tab==='Overview'&&role==='support'){view.innerHTML=overviewHero()+'<section class="panel"><h2>Private content workspace</h2><p>Visitor records are restricted to the owner.</p><div class="stack">'+button('Open Creator Studio','Creator Studio')+'</div></section>';return;}if(tab==='Overview'){view.innerHTML=overviewHero()+'<p class="muted">Live read-only website activity.</p><div class="stats">'+['Meetings','Messages','Subscribers'].map((t,i)=>'<article class="tile">'+t+'<strong data-studio-total="'+i+'">…</strong>'+button('View records',t)+'</article>').join('')+'</div><section class="panel"><h2>Creative tools</h2><div class="stack">'+button('Open Creator Studio','Creator Studio')+'</div></section>';['Meetings','Messages','Subscribers'].forEach(async(t,i)=>{let count='—';try{count=(await api({tab:t,offset:0})).total??'—';}catch{}if(run===generation){const tile=view.querySelector('[data-studio-total="'+i+'"]');if(tile)tile.textContent=String(count);}});return;}const data=await api({tab,offset});if(run!==generation)return;const cols=tab==='Meetings'?['name','email','purpose','requested_date','requested_time','timezone','status']:tab==='Messages'?['name','email','message','status','created_at']:['email','status','consent_at'];view.innerHTML='<h1>'+esc(tab)+'</h1><p class="muted">Live records · read only</p><section class="panel"><div class="table-wrap"><table><thead><tr>'+cols.map(c=>'<th>'+esc(c.replaceAll('_',' '))+'</th>').join('')+'</tr></thead><tbody>'+data.rows.map(row=>'<tr>'+cols.map(c=>'<td>'+esc(row[c]??'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+(data.rows.length?'':'<p class="empty">No records found.</p>')+'<div class="toolbar"><button class="secondary" id="prev" '+(offset===0?'disabled':'')+'>Previous</button><span>Records '+(data.rows.length?offset+1:0)+'–'+(offset+data.rows.length)+'</span><button class="secondary" id="next" '+(data.rows.length<50||(data.total!==null&&offset+50>=data.total)?'disabled':'')+'>Next</button></div></section>';document.querySelector('#prev').onclick=()=>liveView(offset-50);document.querySelector('#next').onclick=()=>liveView(offset+50);}catch(err){if(run!==generation)return;view.innerHTML='<h1>'+esc(tab)+'</h1><p class="note">'+esc(err.message)+'</p>';}}
+async function liveView(offset=0){if(!live)return;const tab=active,run=++generation;view.innerHTML='<h1>'+esc(tab)+'</h1><p class="muted">Loading authorized records…</p>';try{if(tab==='Overview'&&role==='support'){view.innerHTML=overviewHero()+'<section class="panel"><h2>Private content workspace</h2><p>Visitor records are restricted to the owner.</p><div class="stack">'+button('Open Creator Studio','Creator Studio')+'</div></section>';return;}if(tab==='Overview'){view.innerHTML=overviewHero()+'<p class="muted">'+(studioScope==='test'?'Test website activity · read only':'Website activity · read only')+'</p><div class="stats">'+['Meetings','Messages','Subscribers'].map((t,i)=>'<article class="tile">'+t+'<strong data-studio-total="'+i+'">…</strong>'+button('View records',t)+'</article>').join('')+'</div><section class="panel"><h2>Creative tools</h2><div class="stack">'+button('Open Creator Studio','Creator Studio')+'</div></section>';['Meetings','Messages','Subscribers'].forEach(async(t,i)=>{let count='—';try{count=(await api({tab:t,count:'1'})).total??'—';}catch{}if(run===generation){const tile=view.querySelector('[data-studio-total="'+i+'"]');if(tile)tile.textContent=String(count);}});return;}const data=await api({tab,offset});if(run!==generation)return;const cols=tab==='Meetings'?['name','email','purpose','requested_date','requested_time','timezone','status']:tab==='Messages'?['name','email','message','status','created_at']:['email','status','consent_at'];view.innerHTML='<h1>'+esc(tab)+'</h1><p class="muted">'+(studioScope==='test'?'Test records · read only':'Website records · read only')+'</p><section class="panel"><div class="table-wrap"><table><thead><tr>'+cols.map(c=>'<th>'+esc(c.replaceAll('_',' '))+'</th>').join('')+'</tr></thead><tbody>'+data.rows.map(row=>'<tr>'+cols.map(c=>'<td>'+esc(row[c]??'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+(data.rows.length?'':'<p class="empty">No records found.</p>')+'<div class="toolbar"><button class="secondary" id="prev" '+(offset===0?'disabled':'')+'>Previous</button><span>Records '+(data.rows.length?offset+1:0)+'–'+(offset+data.rows.length)+'</span><button class="secondary" id="next" '+(data.rows.length<50||(data.total!==null&&offset+50>=data.total)?'disabled':'')+'>Next</button></div></section>';document.querySelector('#prev').onclick=()=>liveView(offset-50);document.querySelector('#next').onclick=()=>liveView(offset+50);}catch(err){if(run!==generation)return;view.innerHTML='<h1>'+esc(tab)+'</h1><p class="note">'+esc(err.message)+'</p>';}}
 async function persistentEditor(){
  const tab=active,run=++generation,kind=({'Creator Studio':'blog','Videos':'video','Podcast':'podcast','Website profile':'profile'})[tab],blog=kind==='blog';
  let drafts=[],postsForManagement=[],listReady=false,postsReady=false,listEpoch=0,postEpoch=0,placementTimer,editing=null,busy=false,layout=normalizeBlogLayout(null),blogStage=blog?'gallery':'compose',reviewEmail=false,uncertain=false,pendingBackdrop=null,localBackdrop=null,bodyMediaAnchor=null,dragItem=null,publishedCardObserver=null;
@@ -579,12 +616,12 @@ if(link.has('token_hash')||link.has('flow')){
  else{loginView();notice.textContent='This account link is not valid.';}
 }else{
  const boot=generation;view.innerHTML='<p role="status">Checking secure sign-in…</p>';
- api({tab:'session'}).then(session=>{if(boot===generation)setLive(true,session.role);}).catch(()=>{if(boot===generation)setLive(false);});
+ api({tab:'session'}).then(session=>{if(boot===generation)setLive(true,session.role,session);}).catch(()=>{if(boot===generation)setLive(false);});
 }
 window.addEventListener('pageshow',e=>{
  if(!e.persisted)return;
  setLive(false);const check=generation;
- api({tab:'session'}).then(session=>{if(check===generation)setLive(true,session.role);}).catch(()=>{});
+ api({tab:'session'}).then(session=>{if(check===generation)setLive(true,session.role,session);}).catch(()=>{});
 });
 
 </script></body></html>

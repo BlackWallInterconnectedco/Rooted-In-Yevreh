@@ -13,6 +13,8 @@ const TABS={
  Messages:'contact_messages?select=id,name,email,message,status,created_at',
  Subscribers:'subscribers?select=id,email,status,consent_at,created_at'
 };
+const TEAM_ACTIONS=new Set(['grant','update','revoke']);
+const EMAIL=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const KINDS=new Set(['blog','video','podcast','profile']);
 function draftInput(b){
  if(!KINDS.has(b.kind)||typeof b.title!=='string'||typeof b.body!=='string')return null;
@@ -31,9 +33,9 @@ function getConfig(env){
  const key=isolated?env.ROOTED_PREVIEW_PUBLISHABLE_KEY:env.ROOTED_ADMIN_PUBLISHABLE_KEY;
  const ids=((isolated?env.ROOTED_PREVIEW_USER_IDS:env.ROOTED_ADMIN_USER_IDS)||'').split(',').map(s=>s.trim()).filter(Boolean);
  if(env.ROOTED_ADMIN_ENABLED!=='true'||env.VERCEL_ENV!=='preview'||(!isolated&&env.VERCEL_GIT_COMMIT_REF!=='dev/admin-dashboard-v1')||(isolated?env.ROOTED_PREVIEW_AUTH_URL:env.SUPABASE_URL)?.replace(/\/$/,'')!==project||!key?.startsWith('sb_publishable_')||!ids.length||!ids.every(id=>UUID.test(id)))return null;
- return {key,ids,project,isolated};
+ return {key,ids,project,isolated,team:isolated};
 }
-function allowed(user,cfg){return !!(user&&cfg.ids.includes(user.id)&&user.email_confirmed_at&&!user.is_anonymous&&['owner','support'].includes(user.app_metadata?.rooted_admin_role));}
+function allowed(user,cfg){return !!(user&&UUID.test(user.id)&&user.email_confirmed_at&&!user.is_anonymous&&['owner','support'].includes(user.app_metadata?.rooted_admin_role));}
 function tokenFrom(req){const cookies=(req.headers.cookie||'').split(';').map(s=>s.trim()).filter(s=>s.startsWith(COOKIE+'='));if(cookies.length!==1)return null;const token=cookies[0].slice(COOKIE.length+1);return token.length<3800&&jwt.test(token)?token:null;}
 function sameOrigin(req){return typeof req.headers.host==='string'&&req.headers.origin==='https://'+req.headers.host&&(!req.headers['sec-fetch-site']||req.headers['sec-fetch-site']==='same-origin');}
 function jsonBody(req){try{const b=typeof req.body==='string'?JSON.parse(req.body):req.body;return b&&typeof b==='object'&&!Array.isArray(b)&&Buffer.byteLength(JSON.stringify(b))<=52000?b:null;}catch{return null;}}
@@ -48,10 +50,16 @@ export function createHandler({env=process.env,request=fetch,now=Date.now}={}){
   const userFor=async token=>{if(!token)return null;const r=await call('/auth/v1/user',{headers:{Authorization:'Bearer '+token}});return r.ok?await r.json():null;};
   const authorized=async token=>{
    const user=await userFor(token);if(!allowed(user,cfg))return null;
+   if(!cfg.ids.includes(user.id)){
+    if(!cfg.team||user.app_metadata.rooted_admin_role!=='support')return null;
+    const membership=await rpc('studio_managed_support',token);
+    if(!membership.ok||await membership.json()!==true)return null;
+   }
    const r=await call('/rest/v1/user_roles?select=role&user_id=eq.'+user.id,{headers:{Authorization:'Bearer '+token}});
    if(!r.ok)return null;const rows=await r.json();
    return Array.isArray(rows)&&rows.length===1&&rows[0].role===(user.app_metadata.rooted_admin_role==='owner'?'admin':'editor')?user:null;
   };
+  const rpc=(name,token,params={})=>call('/rest/v1/rpc/'+name,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(params)});
   try{
    if(req.method==='POST'){
     if(!sameOrigin(req))return reply(403,{ok:false});
@@ -63,6 +71,19 @@ export function createHandler({env=process.env,request=fetch,now=Date.now}={}){
      return reply(200,{ok:true});
     }
 
+    if(b.action==='manage_team'){
+     if(!cfg.team)return reply(404,{ok:false});
+     const token=tokenFrom(req),user=await authorized(token);
+     if(!user)return reply(401,{ok:false,error:'Sign in required.'});
+     if(user.app_metadata.rooted_admin_role!=='owner')return reply(403,{ok:false,error:'Only the owner can manage the team.'});
+     const email=typeof b.email==='string'?b.email.trim().toLowerCase():'',title=typeof b.title==='string'?b.title.trim():null,dept=typeof b.department==='string'?b.department.trim():null;
+     if(!TEAM_ACTIONS.has(b.change)||email.length>254||!EMAIL.test(email)||title===null||title.length>80||dept===null||dept.length>80)
+      return reply(400,{ok:false,error:'Check the email, title, and department.'});
+     const r=await rpc('studio_manage_team',token,{p_action:b.change,p_email:email,p_title:title,p_department:dept});
+     if(!r.ok)return reply(503,{ok:false,error:'Team change could not be saved.'});
+     if(await r.json()!==true)return reply(409,{ok:false,error:'Use a verified Studio editor account first. Owner accounts cannot be changed here.'});
+     return reply(200,{ok:true});
+    }
     if(b.action==='prepare_blog_upload'){
      if(!cfg.isolated)return reply(404,{ok:false});
      const token=tokenFrom(req),user=await authorized(token);if(!user)return reply(401,{ok:false,error:'Sign in required.'});
@@ -171,7 +192,14 @@ export function createHandler({env=process.env,request=fetch,now=Date.now}={}){
    const token=tokenFrom(req),user=await authorized(token);
    if(!user)return reply(401,{ok:false,error:'Sign in required.'});
    const tab=req.query?.tab;
-   if(tab==='session')return reply(200,{ok:true,role:user.app_metadata.rooted_admin_role});
+   if(tab==='session')return reply(200,{ok:true,role:user.app_metadata.rooted_admin_role,scope:cfg.isolated?'test':'admin-preview',team:cfg.team});
+   if(tab==='team'){
+    if(!cfg.team)return reply(404,{ok:false});
+    if(user.app_metadata.rooted_admin_role!=='owner')return reply(403,{ok:false,error:'Only the owner can see the team.'});
+    const r=await rpc('studio_team_roster',token);
+    if(!r.ok)return reply(503,{ok:false,error:'Team roster unavailable.'});
+    const rows=await r.json();return Array.isArray(rows)?reply(200,{ok:true,rows}):reply(503,{ok:false});
+   }
    if(tab==='blog_media'){
     if(!cfg.isolated||typeof req.query?.asset!=='string'||!blogAssetPattern.test(req.query.asset))return reply(404,{ok:false});
     const path='/object/sign/'+BLOG_BUCKET+'/'+req.query.asset;
@@ -209,11 +237,13 @@ export function createHandler({env=process.env,request=fetch,now=Date.now}={}){
    if(typeof tab!=='string'||!Object.hasOwn(TABS,tab))return reply(400,{ok:false});
    const offset=Number(req.query?.offset??0);
    if(!Number.isSafeInteger(offset)||offset<0||offset>10000||offset%50!==0)return reply(400,{ok:false});
-   const r=await call('/rest/v1/'+TABS[tab]+'&order=created_at.desc,id.desc&limit=50&offset='+offset,{headers:{Authorization:'Bearer '+token,Prefer:'count=exact'}});
+   const countOnly=req.query?.count==='1';
+   const select=countOnly?TABS[tab].split('?')[0]+'?select=id':TABS[tab];
+   const r=await call('/rest/v1/'+select+'&order=created_at.desc,id.desc&limit='+(countOnly?1:50)+'&offset='+offset,{headers:{Authorization:'Bearer '+token,Prefer:'count=exact'}});
    if(!r.ok)return reply(503,{ok:false,error:'Records unavailable.'});
    const rows=await r.json();if(!Array.isArray(rows)||rows.length>50)return reply(503,{ok:false});
    const total=Number(r.headers.get('content-range')?.split('/').pop());
-   return reply(200,{ok:true,rows,total:Number.isSafeInteger(total)&&total>=0?total:null,offset});
+   return reply(200,{ok:true,rows:countOnly?[]:rows,total:Number.isSafeInteger(total)&&total>=0?total:null,offset});
   }catch{return reply(503,{ok:false,error:'Studio temporarily unavailable.'});}
  };
 }
