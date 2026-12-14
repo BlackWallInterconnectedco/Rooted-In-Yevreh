@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';import {blogTemplate,blogTemplateDefaults,BLOG_TEMPLATES,storyParagraphs,storyPositionAt,normalizeBlogLayout,renderBlogPost} from '../assets/blog-layout.mjs';
+import {readFileSync} from 'node:fs';import {blogWritingColors,blogTemplate,blogTemplateDefaults,BLOG_TEMPLATES,storyParagraphs,storyPositionAt,normalizeBlogLayout,renderBlogPost} from '../assets/blog-layout.mjs';
 const html=readFileSync(new URL('../admin/index.html',import.meta.url),'utf8');const js=html.slice(html.indexOf('async function persistentEditor()'),html.indexOf("document.addEventListener('click'",html.indexOf('async function persistentEditor()')));
 const body='First paragraph.\n\nSecond paragraph.\n\nLast paragraph.';
 const media={type:'photo',alt:'Test image',url:'https://example.test/story.png',anchor:1,alignment:'right'};
@@ -15,8 +15,8 @@ function fake(){
  class F{append(){} *[Symbol.iterator](){yield ['title',Q('[name=title]').value];yield ['body',Q('[name=body]').value];}}
  let resolveUpload;
  const api=async(q,b)=>{requests.push(b??q);if(b?.action==='prepare_blog_upload')return {asset:b.mime==='image/png'?asset.replace(/\.mp4$/,'.png'):asset,url:'https://vepavlocemglitiwnlai.supabase.co/storage/v1/object/upload/sign/rooted-preview-blog-media/test?token=s'};if(b?.action==='save_draft')return {draft:{id:'saved',revision:1}};return {rows:[]};};
- const exec=new Function('document','api','FormData','renderBlogPost','clearBlogMotion','bindBlogMotion','location','view','esc','normalizeBlogLayout','BLOG_TEMPLATES','blogTemplate','blogTemplateDefaults','window','storyParagraphs','storyPositionAt','URL','fetch',`let active='Blog',role='owner',generation=0;${js};return persistentEditor();`);
- const run=exec(doc,api,F,renderBlogPost,()=>{},()=>{},{origin:'https://test.example'},Q('#view'),String,normalizeBlogLayout,BLOG_TEMPLATES,blogTemplate,blogTemplateDefaults,{confirm:()=>true},storyParagraphs,storyPositionAt,LocalURL,()=>new Promise(r=>{resolveUpload=r}));
+ const exec=new Function('document','api','FormData','renderBlogPost','clearBlogMotion','bindBlogMotion','location','view','esc','normalizeBlogLayout','blogWritingColors','BLOG_TEMPLATES','blogTemplate','blogTemplateDefaults','window','storyParagraphs','storyPositionAt','URL','fetch',`let active='Blog',role='owner',generation=0;${js};return persistentEditor();`);
+ const run=exec(doc,api,F,renderBlogPost,()=>{},()=>{},{origin:'https://test.example'},Q('#view'),String,normalizeBlogLayout,blogWritingColors,BLOG_TEMPLATES,blogTemplate,blogTemplateDefaults,{confirm:()=>true},storyParagraphs,storyPositionAt,LocalURL,()=>new Promise(r=>{resolveUpload=r}));
  return {Q,run,requests,uploaded(){resolveUpload({ok:true});}};
 }
 test('cover fills from local file before network, story upload anchors independently and moves on save',async()=>{const t=fake();await t.run;t.Q('#templateCards').onclick({target:{closest:()=>({dataset:{blogTemplate:'reflection'}})}});t.Q('[name=title]').value='Story';t.Q('[name=body]').value=body;
