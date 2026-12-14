@@ -7,7 +7,7 @@ const ISOLATED_BRANCH='dev/admin-auth-isolated';
 const COOKIE='__Host-rooted-studio';
 const BLOG_BUCKET='rooted-preview-blog-media';
 const mediaTypes={'image/jpeg':'jpg','image/png':'png','image/gif':'gif','image/webp':'webp','video/mp4':'mp4','video/webm':'webm','audio/mpeg':'mp3','audio/ogg':'ogg','audio/wav':'wav','audio/mp4':'m4a'};
-const ownBlogAssets=(layout,user)=>layout.blocks.every(b=>!b.asset||b.asset.startsWith(user.id+'/'));
+const ownBlogAssets=(layout,user)=>layout.blocks.every(b=>!b.asset||b.asset.startsWith(user.id+'/'))&&(!layout.hero?.posterAsset||layout.hero.posterAsset.startsWith(user.id+'/'));
 const TABS={
  Meetings:'appointments?select=id,name,email,purpose,requested_date,requested_time,timezone,status,created_at',
  Messages:'contact_messages?select=id,name,email,message,status,created_at',
