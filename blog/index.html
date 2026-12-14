@@ -27,8 +27,8 @@ try{
     const movie=frame.querySelector('video[data-blog-motion]'),button=frame.querySelector('[data-blog-motion-toggle]');
     if(movie){
      const showFrame=()=>{movie.setAttribute('data-reader-frame-ready','');};
-     movie.addEventListener('loadeddata',showFrame,{once:true});movie.addEventListener('playing',showFrame,{once:true});
-     if(movie.readyState>=2)showFrame();
+     if(!movie.getAttribute('poster')){movie.addEventListener('loadeddata',showFrame,{once:true});if(movie.readyState>=2)showFrame();}
+     movie.addEventListener('playing',showFrame,{once:true});
     }
     if(movie&&button)button.addEventListener('click',()=>{if(movie.paused)manuallyPaused.delete(movie);else manuallyPaused.add(movie);},true);
    }
