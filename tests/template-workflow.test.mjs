@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {renderBlogFeed,blogWritingColors,renderBlogGlassBackdrop,bindBlogMotion,bindBlogGlassMotion,clearBlogMotion,BLOG_TEMPLATES,blogTemplate,blogTemplateDefaults,storyParagraphs,storyPositionAt,normalizeBlogLayout,renderBlogPost} from '../assets/blog-layout.mjs';
+import {captureBlogVideoStill,renderBlogFeed,blogWritingColors,renderBlogGlassBackdrop,bindBlogMotion,bindBlogGlassMotion,clearBlogMotion,BLOG_TEMPLATES,blogTemplate,blogTemplateDefaults,storyParagraphs,storyPositionAt,normalizeBlogLayout,renderBlogPost} from '../assets/blog-layout.mjs';
 import {readFileSync} from 'node:fs';const html=readFileSync(new URL('../admin/index.html',import.meta.url),'utf8');
 const script=html.slice(html.indexOf('async function persistentEditor()'),html.indexOf("document.addEventListener('click'",html.indexOf('async function persistentEditor()')));
 test('Rooted templates round-trip as finished layouts and support a blank design',()=>{assert.equal(BLOG_TEMPLATES.length,5);for(const t of BLOG_TEMPLATES){const n=normalizeBlogLayout(blogTemplateDefaults(t.id));assert.equal(n.template,t.id);assert.equal(n.templateCover,Boolean(t.art));const output=renderBlogPost({title:'Example',body:'Words',blog_layout:n});if(t.art)assert.ok(output.includes(t.art));else assert.doesNotMatch(output,/<header/);} });
@@ -110,25 +110,25 @@ test('the isolated reader preserves natural long scrolling and plays only the ac
  const module=reader.match(/<script type="module">\s*import[^\n]+\n([\s\S]*?)<\/script>/)[1];
  const posts=['first','selected','last'].map(id=>({id,title:id,body:'body'}));
  const events={},elements=new Map(),frames=[],moviePlays=[],moviePauses=[];let position=-1;
- const movies=[];const movie=i=>{const events={};return movies[i]={preload:'none',readyState:0,events,addEventListener(n,fn){(events[n]??=[]).push(fn);},setAttribute(n){this[n]=true;},fire(n){for(const fn of events[n]??[])fn();},play(){moviePlays.push(i);return Promise.resolve();},pause(){moviePauses.push(i);}};};
+ const movies=[];const movie=i=>{const events={};return movies[i]={preload:'none',readyState:0,events,addEventListener(n,fn){(events[n]??=[]).push(fn);},setAttribute(n){this[n]=true;},getAttribute(n){return n==='poster'&&i===1?'same-video.jpg':null;},fire(n){for(const fn of events[n]??[])fn();},play(){moviePlays.push(i);return Promise.resolve();},pause(){moviePauses.push(i);}};};
  for(let i=0;i<posts.length;i++){const m=movie(i);frames.push({querySelector:s=>s.startsWith('video')?m:null,querySelectorAll:()=>[m],scrollIntoView:()=>{position=i;},focus(){},getBoundingClientRect:()=>({top:(i-position)*800,bottom:(i-position+1)*800})});}
  const view={querySelectorAll:s=>s==='.reader-frame'?frames:[]};elements.set('#posts',view);
  const document={visibilityState:'visible',querySelector(s){if(!elements.has(s))elements.set(s,{hidden:false,textContent:''});return elements.get(s);},documentElement:{classList:{add(){}}},addEventListener(n,fn){events[n]=fn;}};
  let limited=false;
  const run=new Function('document','fetch','renderBlogFeed','bindBlogMotion','location','addEventListener','matchMedia','requestAnimationFrame','innerHeight','navigator','return (async()=>{'+module+'})()');
  await run(document,async()=>({status:200,ok:true,json:async()=>({rows:posts})}),renderBlogFeed,(pane,opts)=>{limited=opts.autoplay===false;},{hash:'#selected'},(n,fn)=>{events[n]=fn;},()=>({matches:false}),fn=>fn(),800,{connection:{saveData:false}});
- assert.equal(limited,true);assert.equal(position,1);assert.deepEqual(moviePlays,[1]);assert.equal(movies[1].preload,'auto');assert.equal(movies[2].preload,'none');movies[1].fire('playing');assert.equal(movies[1]['data-reader-frame-ready'],true);assert.equal(movies[2].preload,'metadata');assert.equal(movies[0].preload,'none');
+ assert.equal(limited,true);assert.equal(position,1);assert.deepEqual(moviePlays,[1]);assert.equal(movies[1].preload,'auto');assert.equal(movies[2].preload,'none');movies[1].fire('loadeddata');assert.equal(movies[1]['data-reader-frame-ready'],undefined);movies[1].fire('playing');assert.equal(movies[1]['data-reader-frame-ready'],true);assert.equal(movies[2].preload,'metadata');assert.equal(movies[0].preload,'none');
  elements.get('#next').onclick();events.scroll();assert.equal(position,2);assert.deepEqual(moviePlays,[1,2]);assert.deepEqual(moviePauses,[1]);
 });
-test('the selected frame prioritizes a real still or branded fallback, without eager-loading offscreen covers',()=>{
+test('the selected frame prioritizes its own saved still and never substitutes unrelated artwork',()=>{
  const make=(id,art)=>({id,title:id,body:'Test',blog_layout:{...blogTemplateDefaults('blank'),glass:true,blocks:[art],hero:{index:0}}});
  const id='11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222.mp4';
- const feed=renderBlogFeed([make('behind',{type:'photo',alt:'Cover',url:'https://example.test/behind.png'}),make('active',{type:'video',asset:id}),make('ahead',{type:'video',url:'https://example.test/ahead.mp4'})],'#active').html;
+ const feed=renderBlogFeed([make('behind',{type:'photo',alt:'Cover',url:'https://example.test/behind.png'}),{...make('active',{type:'video',asset:id}),blog_layout:{...make('active',{type:'video',asset:id}).blog_layout,hero:{index:0,posterAsset:id.replace(/mp4$/,'jpg')}}},make('ahead',{type:'video',url:'https://example.test/ahead.mp4'})],'#active').html;
  const [,behind,active,ahead]=feed.split('<section class="reader-frame"');
  assert.match(behind,/behind\.png.*loading="lazy"/);
- assert.match(active,/rooted_in_purpose_blog_card\.webp.*loading="eager" fetchpriority="high"/);
+ assert.match(active,/22222222-2222-4222-8222-222222222222\.jpg.*loading="eager" fetchpriority="high"/);
  assert.match(active,/data-blog-motion muted loop playsinline preload="metadata".*\/api\/admin-records/);
- assert.match(ahead,/preload="none".*ahead\.mp4/);assert.doesNotMatch(ahead,/fetchpriority="high"|autoplay/);
+ assert.match(ahead,/preload="none".*ahead\.mp4/);assert.doesNotMatch(ahead,/fetchpriority="high"|autoplay|rooted_in_purpose_blog_card/);assert.match(renderBlogPost({...make('video',{type:'video',asset:id}),blog_layout:{...make('video',{type:'video',asset:id}).blog_layout,hero:{index:0,posterAsset:id.replace(/mp4$/,'jpg')}}},{thumbnail:true}),/<img[^>]*22222222-2222-4222-8222-222222222222\.jpg/);
 });
 test('title and story positions are independent in editor, preview, card, and the full test post',async()=>{
  const t=harness();await t.run;t.Q('#templateCards').onclick({target:{closest:()=>({dataset:{blogTemplate:'reflection'}})}});t.Q('#storyGlass').onchange({target:{checked:true}});t.Q('[name=title]').value='Title on the right';t.Q('[name=body]').value='Story in the center.\n\nSecond paragraph.';
@@ -142,4 +142,14 @@ test('title and story positions are independent in editor, preview, card, and th
  const post={id:'alignment-test',title:'Title on the right',body:'Story in the center.',blog_layout:saved};
  assert.match(renderBlogFeed([post],'#alignment-test').html,/<h1[^>]*text-align:right[^>]*>.*<p style="text-align:center;">Story in the center\./);
  assert.match(renderBlogPost(post,{thumbnail:true}),/<h3[^>]*text-align:right[^>]*>.*<p[^>]*text-align:center/);
+});
+test('thumbnail capture draws a frame from the selected local video, at a bounded size',async()=>{
+ let frameSource,frameTime,movie;const doc={createElement(type){
+  if(type==='canvas')return this.canvas={width:0,height:0,getContext(){return {drawImage:(v)=>{frameSource=v.src;frameTime=v.currentTime;}};},toBlob(cb,mime){cb(new Blob(['fixture image'],{type:mime}));}};
+  const listeners={};let time=0;
+  return movie={videoWidth:1920,videoHeight:1080,duration:10,src:'',addEventListener(n,fn){listeners[n]=fn;},removeAttribute(){this.src='';},
+   load(){if(this.src)queueMicrotask(()=>listeners.loadeddata?.());},get currentTime(){return time;},set currentTime(v){time=v;queueMicrotask(()=>listeners.seeked?.());}};
+ }};
+ const still=await captureBlogVideoStill('blob:selected-clip',doc,200);assert.equal(still.type,'image/jpeg');assert.equal(frameSource,'blob:selected-clip');assert.equal(frameTime,.12);assert.equal(doc.canvas.width,640);assert.equal(doc.canvas.height,360);assert.equal(movie.src,'');
+ assert.equal(await captureBlogVideoStill('https://example.test/file.mp4',doc,200),null);
 });
