@@ -91,7 +91,7 @@ test('editor, preview, and a saved test post share the same default and explicit
 });
 test('Test posts gallery shows a paused cover thumbnail and links to the exact authorized post',async()=>{
  const post={id:'6b1a59e0-1122-43f0-819f-9303b0071122',title:'A & B',body:'A teaser <script> stays readable.',blog_layout:{...blogTemplateDefaults('reflection'),glass:true,blocks:[{type:'video',url:'https://example.test/cover.mp4'}],hero:{index:0}}};
- const t=harness([post]);await t.run;t.Q('#goTestPosts').onclick();
+ const t=harness([post]);await t.run;await t.Q('#goTestPosts').onclick();
  const card=t.Q('#testPosts').innerHTML;assert.match(card,/data-test-post-card.*href="\/blog\/#6b1a59e0-1122-43f0-819f-9303b0071122"/);
  assert.match(card,/<video aria-hidden="true" muted playsinline preload="metadata" data-still-src="https:\/\/example.test\/cover.mp4#t=0.1"/);
  assert.match(card,/A &amp; B/);assert.match(card,/&lt;script&gt;/);assert.doesNotMatch(card,/autoplay|data-blog-motion|<script>/);
@@ -190,7 +190,7 @@ test('social preparation gives four editable captions and never exports protecte
  assert.equal((output.match(/data-social-caption/g)||[]).length,4);assert.match(output,/Download cover video/);assert.match(output,/download=1/);assert.match(output,/A new reflection and &lt;script&gt;/);
  assert.doesNotMatch(output,/private-preview\.vercel\.app|oauth|autoplay|<script>/i);
  const external=Array.from(output.matchAll(/href="(https:[^"]+)"/g),m=>m[1]);assert.deepEqual(external,['https://www.tiktok.com/','https://www.instagram.com/','https://www.facebook.com/','https://x.com/']);
- const t=harness([post]);await t.run;t.Q('#goTestPosts').onclick();assert.match(t.Q('#testSocialKit').innerHTML,/Rooted &amp; growing/);
+ const t=harness([post]);await t.run;await t.Q('#goTestPosts').onclick();assert.match(t.Q('#testSocialKit').innerHTML,/Rooted &amp; growing/);
  t.Q('#templateCards').onclick({target:{closest:()=>({dataset:{blogTemplate:'reflection'}})}});t.Q('[name=title]').value='A draft';t.Q('[name=body]').value='Copy only';t.Q('#showSite').onclick();assert.match(t.Q('#draftSocialKit').innerHTML,/A draft/);
  t.Q('#switchPreview').onclick();assert.equal(t.Q('#draftSocialBox').hidden,true);
 });
@@ -199,7 +199,7 @@ test('test posts expose edit/remove, while scheduled posts appear under Drafts a
  const posted={id:'6b1a59e0-1122-43f0-819f-9303b0071122',title:'Posted',body:'Before',revision:3};
  const due=new Date(Date.now()+86400000).toISOString();
  const scheduled={...posted,id:'6b1a59e0-1122-43f0-819f-9303b0071123',title:'Scheduled',published_at:due};
- const t=harness([posted,scheduled]);await t.run;
+ const t=harness([posted,scheduled]);await t.run;await t.Q('#goTestPosts').onclick();
  assert.match(t.Q('#testPosts').innerHTML,/data-draft-action="edit".*data-draft-action="remove"/);
  assert.doesNotMatch(t.Q('#testPosts').innerHTML,/9303b0071123/);
  assert.match(t.Q('#scheduledList').innerHTML,/Scheduled.*data-draft-action="unschedule"/);
@@ -230,7 +230,7 @@ test('reader offers direct links to Studio and Dashboard',()=>{
 
 test('save in editor and in review preserves the same post ID and updated design after returning from reader',async()=>{
  const id='6b1a59e0-1122-43f0-819f-9303b0071122',post={id,title:'Before',body:'Previous story',revision:3};
- const t=harness([post]);await t.run;const edit={target:{closest:()=>({dataset:{id,draftAction:'edit'}})}};
+ const t=harness([post]);await t.run;await t.Q('#goTestPosts').onclick();const edit={target:{closest:()=>({dataset:{id,draftAction:'edit'}})}};
  await t.Q('#testPosts').onclick(edit);
  t.Q('[name=title]').value='Updated title';t.Q('[name=body]').value='Updated story';
  t.Q('#writingTitleColor').oninput({target:{value:'#123abc'}});
@@ -244,4 +244,16 @@ test('save in editor and in review preserves the same post ID and updated design
  returned.Q('[name=body]').value='Second saved version';returned.Q('#showSite').onclick();await returned.Q('#publishFromReview').onclick();
  assert.equal(post.id,id);assert.equal(post.revision,5);assert.equal(post.body,'Second saved version');
  assert.match(returned.Q('#draftStatus').textContent,/Changes saved/);
+});
+
+test('template entry and typing do not load the saved lists or redraw the cover',async()=>{
+ const t=harness();await t.run;assert.equal(t.requests.length,0);
+ t.Q('#templateCards').onclick({target:{closest:()=>({dataset:{blogTemplate:'reflection'}})}});
+ const bg=t.Q('#canvasBackground'),stage=t.Q('#canvasStage'),cover=bg.innerHTML;
+ let styleWrites=0;stage.style={setProperty(){styleWrites++;},removeProperty(){styleWrites++;}};
+ for(const headline of ['New','New headline']){t.Q('[name=title]').value=headline;t.Q('[name=title]').oninput();}
+ assert.equal(t.Q('#canvasHeadline').textContent,'New headline');assert.equal(bg.innerHTML,cover);assert.equal(styleWrites,0);
+ t.Q('[name=body]').value='A paragraph';t.Q('[name=body]').oninput();assert.equal(t.requests.length,0);
+ await t.Q('#goTestPosts').onclick();assert.deepEqual(t.requests.map(r=>r.tab),['preview_blog']);
+ await t.Q('#goDrafts').onclick();assert.deepEqual(t.requests.map(r=>r.tab),['preview_blog','drafts','preview_blog']);
 });
