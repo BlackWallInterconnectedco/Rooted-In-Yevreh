@@ -142,8 +142,30 @@ const motionControllers=new WeakMap();
 function motionSignal(root){let control=motionControllers.get(root);if(!control){control=new AbortController();motionControllers.set(root,control);}return control.signal;}
 export function clearBlogMotion(root){motionControllers.get(root)?.abort();motionControllers.delete(root);}
 
-export function renderBlogPost(post,{email=false,href=null}={}){
+function renderBlogCard(post,data){
+ const preset=blogTemplate(data.template),hero=data.hero,cover=data.blocks[hero?.index],poster=data.blocks[hero?.poster];
+ const video=cover?.type==='video'&&(cover.asset||/\.(mp4|webm)$/i.test(new URL(cover.url).pathname))?mediaSource(cover):null;
+ const still=cover?.type==='video'?mediaSource(poster):cover?mediaSource(cover):(data.templateCover?preset?.art:null);
+ const art=Boolean(still||video),dark=data.theme==='night',glass=data.glass&&art;
+ const ink=blogWritingColors(data,{cover:art&&!glass}),alpha=(data.writing?.opacity??(dark?70:76))/100;
+ const panel=glass?'background:rgba('+(dark?'12,28,52':'255,249,237')+','+alpha+');backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);':art?'background:linear-gradient(0deg,rgba(9,21,43,.94),rgba(9,21,43,.52));':'';
+ const crop='position:absolute;inset:0;width:100%;height:100%;object-fit:'+(hero?.fit==='contain'?'contain':'cover')+';object-position:'+(HERO_ALIGN[hero?.align]||'center');
+ const media=still?'<img src="'+escBlog(still)+'" alt="" loading="lazy" referrerpolicy="no-referrer" style="'+crop+'">':
+  video?'<video aria-hidden="true" muted playsinline preload="metadata" data-still-src="'+escBlog(video.split('#')[0]+'#t=0.1')+'" style="'+crop+'"></video>':'';
+ const plain=String(post.body??'').replace(/\s+/g,' ').trim(),excerpt=plain.length>140?plain.slice(0,137).trimEnd()+'…':plain;
+ const title=String(post.title||'Untitled post');
+ const link='/blog/#'+encodeURIComponent(String(post.id??''));
+ return '<article data-test-post-card style="display:block;position:relative;overflow:hidden;isolation:isolate;border:1px solid #8b744a;border-radius:12px;background:'+(art||dark?'#142543':'#fff9ed')+'">'+
+  '<a href="'+escBlog(link)+'" target="_blank" rel="noopener" aria-label="'+escBlog('Open test post: '+title)+'" style="display:grid;align-content:end;min-height:clamp(155px,34vw,270px);position:relative;text-decoration:none;color:inherit">'+media+
+  '<div style="position:relative;'+panel+'padding:clamp(14px,4vw,24px);font-family:'+FONTS[data.font]+';overflow-wrap:anywhere">'+
+  '<h3 style="margin:0 0 6px;color:'+ink.title+';font-size:clamp(19px,4vw,28px);line-height:1.15">'+escBlog(title)+'</h3>'+
+  (excerpt?'<p style="margin:0 0 9px;color:'+(art&&!glass?(data.writing?.body||'#fff6e8'):ink.body)+';font-size:14px">'+escBlog(excerpt)+'</p>':'')+
+  '<span style="font:600 13px system-ui;color:'+(art&&!glass?'#f1cf81':ink.accent)+';text-decoration:underline">Open full test post</span></div></a></article>';
+}
+
+export function renderBlogPost(post,{email=false,href=null,thumbnail=false}={}){
  const data=normalizeBlogLayout(post.blog_layout)??normalizeBlogLayout(null);
+ if(thumbnail&&!email)return renderBlogCard(post,data);
  const dark=!email&&data.theme==='night',writing=email?{}:(data.writing??{});
  const ink=blogWritingColors(data,{email}),accent=ink.accent;
  const text='color:'+ink.body+';line-height:1.65;font-size:16px',font=FONTS[data.font],surface=dark?'#142543':'#fff9ed';
