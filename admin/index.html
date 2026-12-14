@@ -498,19 +498,32 @@ async function persistentEditor(){
   const result=await api(null,prior?{action:prior.published_at?'update_post':'update_blog',id:prior.id,revision:prior.revision,title:data.title,body:data.body,blog_layout:data.blog_layout}:{action:'save_draft',kind,...data});
   if(run!==generation)return null;
   if(blog){const id=prior?result.id:result.draft?.id,revision=prior?result.revision:result.draft?.revision;
-   if(!id||!Number.isSafeInteger(revision)){uncertain=true;throw Error('The save could not be confirmed. Check Drafts before trying again.');}
+   if(!id||!Number.isSafeInteger(revision)||(prior&&(id!==prior.id||revision!==prior.revision+1))){uncertain=true;throw Error('The save could not be confirmed. Reopen this post before trying again.');}
    editing={id,revision,published_at:prior?.published_at};heading.textContent='Customize · '+labelOf();btn.textContent=editing.published_at?'Save post changes':'Save changes';cancel.hidden=false;
   }else form.reset();
   return blog?editing:{ok:true};
  }
  form.addEventListener('submit',async e=>{
   e.preventDefault();if(busy||btn.disabled||run!==generation)return;
-  if(editing?.published_at&&Date.parse(editing.published_at)<=Date.now()){
-   document.querySelector('#showSite').click();return;
-  }
+  if(editing?.published_at&&Date.parse(editing.published_at)<=Date.now())return savePosted();
   setBusy(true);try{const saved=await persistCurrent();if(saved&&run===generation)await refreshAfterSave(saved.published_at?'Scheduled post updated.':'Private draft saved.');}
   catch(err){describe(err.message);}finally{if(run===generation)setBusy(false);}
  });
+ async function savePosted(){
+  if(busy||uncertain||role!=='owner'||run!==generation||!editing?.published_at)return;
+  if(!window.confirm('Save these changes to the protected test post? Nothing will go live or be emailed.'))return;
+  setBusy(true);
+  try{
+   const saved=await persistCurrent();
+   if(!saved||run!==generation)return;
+   if(blogStage==='review')document.querySelector('#showSite').click();
+   await refreshAfterSave('Changes saved to this test post.');
+  }catch(err){
+   if(!err.status||err.status===409||err.status>=500)uncertain=true;
+   if(uncertain&&publishButton)publishButton.hidden=true;
+   describe(uncertain?'The update could not be confirmed. Reopen this post from Test posts before trying again.':err.message);
+  }finally{if(run===generation)setBusy(false);}
+ }
  async function commitReview(schedule=false){
   if(busy||uncertain||role!=='owner'||run!==generation)return;
   const design=readyLayout(),nextTitle=title.value.trim(),nextBody=body.value.trim();
@@ -518,22 +531,22 @@ async function persistentEditor(){
   const when=schedule?new Date(scheduleAt.value):null;
   if(schedule&&(!scheduleAt.value||!Number.isFinite(when.getTime())||when.getTime()<=Date.now()||localDate(when)!==scheduleAt.value)){describe('Choose a valid future date and time in your time zone.');return;}
   const isPosted=editing?.published_at&&Date.parse(editing.published_at)<=Date.now();
-  if(schedule&&isPosted){describe('This test post is already published.');return;}
-  if(!window.confirm(schedule?'Schedule this test post for '+when.toLocaleString()+'? Nothing will go live or be emailed.':isPosted?'Update this posted article in the protected test blog?':'Publish to the protected test blog now? Nothing will go live or be emailed.'))return;
+  if(isPosted){if(schedule){describe('This test post is already published.');return;}return savePosted();}
+  if(!window.confirm(schedule?'Schedule this test post for '+when.toLocaleString()+'? Nothing will go live or be emailed.':'Publish to the protected test blog now? Nothing will go live or be emailed.'))return;
   setBusy(true);let attempted=false;
   try{
    const saved=editing??await persistCurrent();if(!saved||run!==generation)return;
    attempted=true;
-   await api(null,{action:schedule?'schedule_blog':isPosted?'update_post':'publish_blog',id:saved.id,revision:saved.revision,existingPost:Boolean(saved.published_at),title:nextTitle,body:nextBody,blog_layout:design,...(schedule?{publishAt:when.toISOString()}:{})});
+   await api(null,{action:schedule?'schedule_blog':'publish_blog',id:saved.id,revision:saved.revision,existingPost:Boolean(saved.published_at),title:nextTitle,body:nextBody,blog_layout:design,...(schedule?{publishAt:when.toISOString()}:{})});
    if(run!==generation)return;endEdit();stage(schedule?'drafts':'published');
-   await refreshAfterSave(schedule?'Test post scheduled.':isPosted?'Test post updated.':'Published to the protected test blog.');
+   await refreshAfterSave(schedule?'Test post scheduled.':'Published to the protected test blog.');
   }catch(err){
    if(attempted&&(!err.status||err.status===409||err.status>=500)){uncertain=true;stage('review');describe('Change could not be confirmed. Check Drafts and Test posts before trying again.');}
    else describe(err.message);
   }finally{if(run===generation)setBusy(false);}
  }
  if(publishButton){publishButton.onclick=()=>commitReview();scheduleButton.onclick=()=>commitReview(true);}
- drawBlocks();if(blog)stage('gallery');
+ drawBlocks();if(blog)stage(new URLSearchParams(location.search).get('section')==='posts'?'published':'gallery');
  try{await refresh();}catch(err){if(run===generation){list.textContent=err.message;describe('Drafts did not load. Reopen this section before editing.');return;}}
  if(run===generation)setBusy(false);
 }

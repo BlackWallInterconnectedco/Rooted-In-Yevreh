@@ -4,14 +4,14 @@ import {readFileSync} from 'node:fs';const html=readFileSync(new URL('../admin/i
 const script=html.slice(html.indexOf('async function persistentEditor()'),html.indexOf("document.addEventListener('click'",html.indexOf('async function persistentEditor()')));
 test('Rooted templates round-trip as finished layouts and support a blank design',()=>{assert.equal(BLOG_TEMPLATES.length,5);for(const t of BLOG_TEMPLATES){const n=normalizeBlogLayout(blogTemplateDefaults(t.id));assert.equal(n.template,t.id);assert.equal(n.templateCover,Boolean(t.art));const output=renderBlogPost({title:'Example',body:'Words',blog_layout:n});if(t.art)assert.ok(output.includes(t.art));else assert.doesNotMatch(output,/<header/);} });
 test('custom uploaded cover overrides starter art and newsletter still uses no background video',()=>{const b=blogTemplateDefaults('reflection');b.blocks=[{type:'video',url:'https://example.test/cover.mp4'}];b.hero={index:0,ratio:'wide',kicker:'Original'};const p={title:'Test',body:'Copy',blog_layout:b};const article=renderBlogPost(p);assert.match(article,/data-blog-motion/);assert.doesNotMatch(article,/faith_in_the_everyday/);assert.doesNotMatch(renderBlogPost(p,{email:true}),/<video/);});
-function harness(posts=[]){
+function harness(posts=[],search=''){
  const els=new Map(),requests=[];
  const Q=k=>{if(!els.has(k))els.set(k,{id:k.replace(/^#/,''),hidden:false,disabled:false,files:[],value:'',textContent:'',innerHTML:'',dataset:{},querySelector:Q,querySelectorAll:()=>[],addEventListener(n,fn){this["on"+n]=fn;},replaceChildren(){this.innerHTML='';},setAttribute(){},focus(){},click(){this.onclick?.()},reset(){}});return els.get(k)};
  const doc={querySelector:Q,getElementById:id=>Q('#'+id)};
  class WebForm{constructor(){} append(){} *[Symbol.iterator](){yield ['title',Q('[name=title]').value];yield ['body',Q('[name=body]').value];}}
- const api=async(q,b)=>{requests.push(b??q);if(b?.action==='save_draft')return {draft:{id:'draft-1',revision:1}};if(['update_blog','update_post'].includes(b?.action))return {id:'draft-1',revision:2};if(b?.action==='publish_blog')return {id:'draft-1',revision:3};return {rows:q?.tab==='preview_blog'?posts.map(d=>({published_at:'2026-01-01T00:00:00.000Z',...d})):[]}};
+ const api=async(q,b)=>{requests.push(b??q);if(b?.action==='save_draft')return {draft:{id:'draft-1',revision:1}};if(b?.action==='update_post'){const d=posts.find(p=>p.id===b.id);if(!d||d.revision!==b.revision)throw Object.assign(new Error('Stale post'),{status:409});Object.assign(d,{title:b.title,body:b.body,blog_layout:JSON.parse(JSON.stringify(b.blog_layout)),revision:b.revision+1});return {id:d.id,revision:d.revision};}if(b?.action==='update_blog')return {id:b.id,revision:b.revision+1};if(b?.action==='publish_blog')return {id:b.id,revision:b.revision+1};return {rows:q?.tab==='preview_blog'?posts.map(d=>({published_at:'2026-01-01T00:00:00.000Z',...d})):[]}};
  const exec=new Function('document','api','FormData','renderBlogPost','clearBlogMotion','bindBlogMotion','location','view','esc','normalizeBlogLayout','blogWritingColors','BLOG_TEMPLATES','blogTemplate','blogTemplateDefaults','window','storyParagraphs','storyPositionAt','renderBlogGlassBackdrop','bindBlogGlassMotion','getComputedStyle',`let active='Creator Studio',role='owner',generation=0;const button=(label,tab)=>'<button>'+label+'</button>';${script};return persistentEditor();`);
- const run=exec(doc,api,WebForm,renderBlogPost,()=>{},()=>{},{origin:'https://preview.example.com'},Q('#view'),String,normalizeBlogLayout,blogWritingColors,BLOG_TEMPLATES,blogTemplate,blogTemplateDefaults,{confirm:()=>true},storyParagraphs,storyPositionAt,renderBlogGlassBackdrop,bindBlogGlassMotion,()=>({paddingLeft:"24",paddingRight:"24"}));
+ const run=exec(doc,api,WebForm,renderBlogPost,()=>{},()=>{},{origin:'https://preview.example.com',search},Q('#view'),String,normalizeBlogLayout,blogWritingColors,BLOG_TEMPLATES,blogTemplate,blogTemplateDefaults,{confirm:()=>true},storyParagraphs,storyPositionAt,renderBlogGlassBackdrop,bindBlogGlassMotion,()=>({paddingLeft:"24",paddingRight:"24"}));
  return {Q,run,requests};
 }
 test('template gallery opens first, then preset canvas, preview, and back preserve text',async()=>{const t=harness();await t.run;assert.equal(t.Q('#blogCompose').hidden,true);assert.equal(t.Q('#templateGallery').hidden,false);assert.match(t.Q('#templateCards').innerHTML,/Sunday Reflection/);t.Q('#templateCards').onclick({target:{closest:()=>({dataset:{blogTemplate:'reflection'}})}});assert.equal(t.Q('#blogCompose').hidden,false);assert.match(t.Q('#canvasBackground').innerHTML,/faith_in_the_everyday/);t.Q('[name=title]').value='Existing words';t.Q('[name=body]').value='Keep this';t.Q('#showSite').onclick();assert.equal(t.Q('#blogReview').hidden,false);assert.match(t.Q('#articlePreview').innerHTML,/Existing words/);t.Q('#backToWriting').onclick();assert.equal(t.Q('[name=body]').value,'Keep this');assert.equal(t.Q('#blogCompose').hidden,false);});
@@ -207,11 +207,11 @@ test('test posts expose edit/remove, while scheduled posts appear under Drafts a
  await t.Q('#testPosts').onclick(hit(posted.id,'edit'));
  t.Q('[name=body]').value='After';
  await t.Q('#savedDraft').onsubmit({preventDefault(){}});
- assert.equal(t.Q('#blogReview').hidden,false);
- assert.equal(t.Q('#scheduleControls').hidden,true);
- assert.ok(!t.requests.some(r=>r.action==='update_post'));
- await t.Q('#publishFromReview').onclick();
+ assert.equal(t.Q('#blogCompose').hidden,false);
+ assert.match(t.Q('#draftStatus').textContent,/Changes saved/);
  assert.ok(t.requests.some(r=>r.action==='update_post'&&r.body==='After'&&r.revision===3));
+ assert.match(t.Q('#testPosts').innerHTML,/After/);
+ t.Q('#showSite').onclick();assert.equal(t.Q('#scheduleControls').hidden,true);
  await t.Q('#testPosts').onclick(hit(posted.id,'remove'));
  assert.ok(t.requests.some(r=>r.action==='remove_post'&&r.id===posted.id));
  await t.Q('#scheduledList').onclick(hit(scheduled.id,'unschedule'));
@@ -225,5 +225,23 @@ test('Video and Quote start inside the same Creator Studio canvas',async()=>{
 });
 test('reader offers direct links to Studio and Dashboard',()=>{
  const reader=readFileSync(new URL('../blog/index.html',import.meta.url),'utf8');
- assert.match(reader,/href="\/admin\/\?view=studio">Creator Studio/);assert.match(reader,/href="\/admin\/">Dashboard/);
+ assert.match(reader,/href="\/admin\/\?view=studio&amp;section=posts">Creator Studio/);assert.match(reader,/href="\/admin\/">Dashboard/);
+});
+
+test('save in editor and in review preserves the same post ID and updated design after returning from reader',async()=>{
+ const id='6b1a59e0-1122-43f0-819f-9303b0071122',post={id,title:'Before',body:'Previous story',revision:3};
+ const t=harness([post]);await t.run;const edit={target:{closest:()=>({dataset:{id,draftAction:'edit'}})}};
+ await t.Q('#testPosts').onclick(edit);
+ t.Q('[name=title]').value='Updated title';t.Q('[name=body]').value='Updated story';
+ t.Q('#writingTitleColor').oninput({target:{value:'#123abc'}});
+ await t.Q('#savedDraft').onsubmit({preventDefault(){}});
+ assert.equal(post.revision,4);assert.equal(post.blog_layout.writing.title,'#123abc');
+ const returned=harness([post],'?view=studio&section=posts');await returned.run;
+ assert.equal(returned.Q('#blogPublishedPane').hidden,false);
+ await returned.Q('#testPosts').onclick(edit);
+ assert.equal(returned.Q('[name=title]').value,'Updated title');assert.equal(returned.Q('[name=body]').value,'Updated story');
+ assert.equal(returned.Q('#writingTitleColor').value,'#123abc');
+ returned.Q('[name=body]').value='Second saved version';returned.Q('#showSite').onclick();await returned.Q('#publishFromReview').onclick();
+ assert.equal(post.id,id);assert.equal(post.revision,5);assert.equal(post.body,'Second saved version');
+ assert.match(returned.Q('#draftStatus').textContent,/Changes saved/);
 });
