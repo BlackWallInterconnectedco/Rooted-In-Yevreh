@@ -17,10 +17,14 @@ function parse(b,now=new Date()){
     const purpose=clean(b.purpose,60),date=clean(b.preferred_date,10),time=clean(b.preferred_time,5),zone=clean(b.time_zone,100);
     if(!PURPOSE.has(purpose)||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)||!zone)return null;
     try{
-      const d=new Date(date+'T00:00:00Z');
-      if(d.toISOString().slice(0,10)!==date)return null;
-      const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now).map(p=>[p.type,p.value]));
-      if(date<[parts.year,parts.month,parts.day].join('-')||d.getTime()>now.getTime()+366*86400000)return null;
+      const wall=date+'T'+time, nominal=Date.parse(wall+'Z');
+      if(!Number.isFinite(nominal)||new Date(nominal).toISOString().slice(0,16)!==wall)return null;
+      const fmt=new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+      const local=ms=>{const p=Object.fromEntries(fmt.formatToParts(new Date(ms)).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute;};
+      const offsets=new Set();
+      for(let hours=-36;hours<=36;hours+=6){const ms=nominal+hours*3600000;offsets.add(Date.parse(local(ms)+'Z')-ms);}
+      const matches=[...offsets].map(offset=>nominal-offset).filter(ms=>local(ms)===wall);
+      if(matches.length!==1||matches[0]<=now.getTime()||matches[0]>now.getTime()+366*86400000)return null;
     }catch{return null;}
     return {table:'appointments',conflict:'request_id',data:{request_id:b.submission_id,email,purpose,requested_date:date,requested_time:time,timezone:zone}};
   }
@@ -96,8 +100,9 @@ export default async function handler(req,res){
     let emailSent=false;
     try{emailSent=await sendFormEmails(input,b.form_type,b.submission_id,emailKey);}
     catch{console.warn('rooted form notification transport failure');}
-    if(!emailSent){console.warn('rooted form notification not accepted');return reply(502,{ok:false,stored:true,emailSent:false});}
+    if(!emailSent){console.warn('rooted form notification not accepted');return reply(202,{ok:true,stored:true,emailSent:false});}
     return reply(200,{ok:true,emailSent:true});
   }catch{return reply(503,{ok:false});}
 }
 export {parse,buildEmails,sendFormEmails};
+
