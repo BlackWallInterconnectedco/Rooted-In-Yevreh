@@ -17,10 +17,12 @@ test('all three forms save the expected row, request both delivery receipts, and
  const original=globalThis.fetch;
  Object.assign(process.env,{SUPABASE_URL:'https://lnrmepkyvhxordxmaohp.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'sb_secret_fictional',RESEND_API_KEY:'fictional',VERCEL_ENV:'production',ROOTED_FORMS_ENABLED:'true'});
  try{
- for(const [form,table,mailOk] of [[{...meeting,preferred_date:new Date(Date.now()+48*3600000).toISOString().slice(0,10)},'appointments',true],
+ for(const [form,table,mailOk,withoutKey] of [[{...meeting,preferred_date:new Date(Date.now()+48*3600000).toISOString().slice(0,10)},'appointments',true],
   [{submission_id:id,email,form_type:'contact',name:'Fictional visitor',message:'Just a fixture'},'contact_messages',false],
-  [{submission_id:id,email,form_type:'subscribe',updates_consent:'yes'},'subscribers',true]]){
+  [{submission_id:id,email,form_type:'subscribe',updates_consent:'yes'},'subscribers',true],
+  [{submission_id:id,email,form_type:'subscribe',updates_consent:'yes'},'subscribers',false,true]]){
   const calls=[];
+  if(withoutKey)delete process.env.RESEND_API_KEY;
   globalThis.fetch=async(url,options)=>{
    calls.push({url,body:JSON.parse(options.body)});
    if(url.includes('consume_form_quota'))return Response.json(true);
@@ -32,7 +34,8 @@ test('all three forms save the expected row, request both delivery receipts, and
   await handler({method:'POST',headers:{host:'rootedinyevreh.com',origin:'https://rootedinyevreh.com','content-type':'application/json'},body:form},{setHeader(){},status(n){status=n;return this;},json(x){body=x;}});
   assert.equal(status,mailOk?200:202);assert.equal(body.ok,true);assert.equal(body.emailSent,mailOk);
   assert.match(calls[1].url,new RegExp('/'+table+'\\?'));
-  assert.equal(calls[2].body.length,2);assert.deepEqual(calls[2].body[1].to,[email]);
+  if(withoutKey)assert.equal(calls.length,2);
+  else{assert.equal(calls[2].body.length,2);assert.deepEqual(calls[2].body[1].to,[email]);}
   assert.ok(!('status' in calls[1].body));
  }
  }finally{

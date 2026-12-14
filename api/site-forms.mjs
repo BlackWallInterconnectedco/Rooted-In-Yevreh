@@ -82,7 +82,6 @@ export default async function handler(req,res){
   try{b=typeof req.body==='string'?JSON.parse(req.body):req.body;if(!b||Buffer.byteLength(JSON.stringify(b))>10000)return reply(400,{ok:false});}catch{return reply(400,{ok:false});}
   const input=parse(b);if(!input)return reply(400,{ok:false});
   const emailKey=process.env.RESEND_API_KEY;
-  if(!emailKey)return reply(503,{ok:false});
   const ip=String(req.headers['x-vercel-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0].trim();
   // Domain-separated key derivation avoids needing another secret when using the existing server credential.
   const quotaKey=rateSecret||createHmac('sha256',key).update('rooted:forms:rate-limit:v1').digest();
@@ -98,7 +97,7 @@ export default async function handler(req,res){
     if(!stored.ok)return reply(503,{ok:false});
     // Database receipt is authoritative; never discard a saved submission because email is unavailable.
     let emailSent=false;
-    try{emailSent=await sendFormEmails(input,b.form_type,b.submission_id,emailKey);}
+    try{if(emailKey)emailSent=await sendFormEmails(input,b.form_type,b.submission_id,emailKey);}
     catch{console.warn('rooted form notification transport failure');}
     if(!emailSent){console.warn('rooted form notification not accepted');return reply(202,{ok:true,stored:true,emailSent:false});}
     return reply(200,{ok:true,emailSent:true});
