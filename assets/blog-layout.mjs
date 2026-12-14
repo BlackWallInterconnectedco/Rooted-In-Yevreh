@@ -77,12 +77,12 @@ export function blogWritingColors(layout,{email=false,cover=false}={}){
 }
 const nl=s=>escBlog(s).replace(/\r?\n/g,'<br>');
 const mediaSource=b=>b?.asset?'/api/admin-records?tab=blog_media&asset='+encodeURIComponent(b.asset):b?.url??'';
-export function renderBlogGlassBackdrop(still,video,{sticky=false,primary=false,position='center'}={}){
+export function renderBlogGlassBackdrop(still,video,{sticky=false,primary=false,position='center',priority=null}={}){
  if(!still&&!video)return '';
  const full='position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:'+(Object.values(HERO_ALIGN).includes(position)?position:'center')+';pointer-events:none';
  return '<div aria-hidden="true" data-blog-glass-layer style="position:absolute;inset:0;overflow:clip;pointer-events:none"><div style="'+(sticky?'position:sticky;top:0;height:100svh;min-height:420px':'position:absolute;inset:0')+'">'+
-  (still?'<img src="'+escBlog(still)+'" alt="" referrerpolicy="no-referrer" style="'+full+'">':'')+
-  (video?'<video '+(primary?'data-blog-motion':'data-blog-glass-video')+' muted loop playsinline preload="none" src="'+escBlog(video)+'"'+(still?' poster="'+escBlog(still)+'"':'')+' style="'+full+'"></video>':'')+'</div></div>';
+  (still?'<img src="'+escBlog(still)+'" alt="" referrerpolicy="no-referrer"'+(priority===true?' loading="eager" fetchpriority="high"':priority===false?' loading="lazy"':'')+' style="'+full+'">':'')+
+  (video?'<video '+(primary?'data-blog-motion':'data-blog-glass-video')+' muted loop playsinline preload="'+(priority===true?'metadata':'none')+'" src="'+escBlog(video)+'"'+(still?' poster="'+escBlog(still)+'"':'')+' style="'+full+'"></video>':'')+'</div></div>';
 }
 export function bindBlogGlassMotion(root,primary,mirror){
  if(!primary||!mirror)return;
@@ -168,10 +168,10 @@ export function renderBlogFeed(posts,fragment=''){
  let wanted='';try{wanted=decodeURIComponent(String(fragment).replace(/^#/,'')).trim();}catch{wanted=String(fragment).slice(1);}
  const initial=wanted?rows.findIndex(p=>p.id===wanted):0;
  if(!rows.length||initial<0)return {html:'',initial:-1,missing:Boolean(wanted)};
- const html=rows.map((p,i)=>'<section class="reader-frame" data-reader-post="'+i+'" aria-label="'+escBlog(String(p.title||'Untitled post'))+'" tabindex="-1">'+renderBlogPost(p,{immersive:true})+'</section>').join('');
+ const html=rows.map((p,i)=>'<section class="reader-frame" data-reader-post="'+i+'" aria-label="'+escBlog(String(p.title||'Untitled post'))+'" tabindex="-1">'+renderBlogPost(p,{immersive:true,priority:i===initial})+'</section>').join('');
  return {html,initial,missing:false};
 }
-export function renderBlogPost(post,{email=false,href=null,thumbnail=false,immersive=false}={}){
+export function renderBlogPost(post,{email=false,href=null,thumbnail=false,immersive=false,priority=false}={}){
  const data=normalizeBlogLayout(post.blog_layout)??normalizeBlogLayout(null);
  if(thumbnail&&!email)return renderBlogCard(post,data);
  const dark=!email&&data.theme==='night',writing=email?{}:(data.writing??{});
@@ -208,7 +208,8 @@ export function renderBlogPost(post,{email=false,href=null,thumbnail=false,immer
   const cover=data.blocks[data.hero?.index],poster=data.blocks[data.hero?.poster];
   const still=cover?.type==='video'?mediaSource(poster):cover?mediaSource(cover):blogTemplate(data.template)?.art;
   const video=cover?.type==='video'&&(cover.asset||/\.(mp4|webm)$/i.test(new URL(cover.url).pathname))?mediaSource(cover):null;
-  const layer=renderBlogGlassBackdrop(still,video,{sticky:true,primary:true,position:HERO_ALIGN[data.hero?.align]});
+  const readerStill=still||(immersive&&video?(blogTemplate(data.template)?.art||'/rooted_in_purpose_blog_card.webp'):null);
+  const layer=renderBlogGlassBackdrop(readerStill,video,{sticky:true,primary:true,position:HERO_ALIGN[data.hero?.align],priority:immersive?priority:null});
   if(layer){
    const alpha=writing.opacity===undefined?(dark?.70:.76):writing.opacity/100;
    const tint=data.glass?'rgba('+(dark?'12,28,52':'255,249,237')+','+alpha+')':surface,edge=writing.border==='line'?'border:1px solid rgba(218,188,122,.7);':writing.border==='none'?'border:0;':'';
