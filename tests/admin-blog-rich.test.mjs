@@ -32,3 +32,9 @@ test('a generated cover poster must belong to the same draft owner',async()=>{
  assert.equal((await t.run({body})).status,400);assert.ok(!t.calls.some(x=>x.url.includes('studio_drafts')));
  body.blog_layout.hero.posterAsset=asset;assert.equal((await t.run({body})).status,201);
 });
+test('cover download retains the protected signed route and server-chosen filename',async()=>{
+ const t=setup();const anon=await t.run({query:{tab:'blog_media',asset:file,download:'1'},anon:true});assert.equal(anon.status,401);
+ const result=await t.run({query:{tab:'blog_media',asset:file,download:'1'}});assert.equal(result.status,302);
+ const url=new URL(result.headers.Location);assert.equal(url.origin,origin);assert.equal(url.searchParams.get('download'),'rooted-share.gif');assert.equal(url.searchParams.get('token'),'synthetic');
+ const normal=await t.run({query:{tab:'blog_media',asset:file,download:'arbitrary.exe'}});assert.equal(new URL(normal.headers.Location).searchParams.has('download'),false);
+});
