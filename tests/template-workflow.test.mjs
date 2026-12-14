@@ -168,3 +168,18 @@ test('the whole glass writing box can move independently while long copy remains
  assert.equal(normalizeBlogLayout({...saved,writing:{panel:{x:101,y:20}}}).writing,undefined);
  t.Q('#resetWritingBox').onclick();assert.equal(panel.dataset.boxPositioned,'false');assert.equal(t.Q('#writingTitlePosition').value,'right');
 });
+test('shape presets and custom dimensions are independent of the box position and cover ratio',async()=>{
+ const t=harness();await t.run;t.Q('#templateCards').onclick({target:{closest:()=>({dataset:{blogTemplate:'reflection'}})}});t.Q('#storyGlass').onchange({target:{checked:true}});t.Q('#coverRatio').oninput({target:{value:'wide'}});
+ const panel=t.Q('#canvasStage'),css={};panel.style={setProperty:(k,v)=>{css[k]=v;},removeProperty:k=>{delete css[k];}};
+ const preset=t.Q('#writingBoxPreset');
+ for(const [choice,width,ratio] of [['wide',86,1.8],['square',65,1],['portrait',44,.65]]){preset.onchange({target:{value:choice}});assert.match(css['--box-width'],new RegExp(width+'%'));assert.equal(css['--box-aspect'],String(ratio));assert.equal(panel.dataset.boxShaped,'true');}
+ t.Q('#writingBoxWidth').oninput({target:{value:'48'}});t.Q('#writingBoxRatio').oninput({target:{value:'75'}});t.Q('#writingBoxX').oninput({target:{value:'100'}});t.Q('#writingBoxY').oninput({target:{value:'30'}});
+ assert.equal(preset.value,'custom');assert.equal(css['--box-x'],'1');assert.equal(css['--box-aspect'],'0.75');
+ t.Q('[name=title]').value='Portrait panel';t.Q('[name=body]').value=('More text.\n\n').repeat(40)+'End remains readable.';t.Q('#showSite').onclick();
+ const preview=t.Q('#articlePreview').innerHTML;assert.match(preview,/data-glass-cover-window="wide"[^>]*aspect-ratio:16 \/ 9/);
+ assert.match(preview,/data-panel-x="100" data-panel-y="30"[^>]*width:clamp\(min\(100%,210px\),48%,100%\);margin-inline-start:calc.*aspect-ratio:0.75;height:auto;min-height:min-content.*End remains readable\./);
+ t.Q('#backToWriting').onclick();await t.Q('#savedDraft').onsubmit({preventDefault(){}});
+ const saved=t.requests.find(x=>x.action==='save_draft').blog_layout;assert.deepEqual(saved.writing.boxShape,{width:48,ratio:75});assert.deepEqual(saved.writing.panel,{x:100,y:30});assert.equal(saved.templateRatio,'wide');
+ preset.onchange({target:{value:'auto'}});assert.equal(panel.dataset.boxShaped,'false');assert.equal(panel.dataset.boxPositioned,'true');assert.equal(t.Q('#writingBoxX').value,'100');
+ assert.equal(normalizeBlogLayout({...saved,writing:{boxShape:{width:101,ratio:3}}}).writing,undefined);
+});
