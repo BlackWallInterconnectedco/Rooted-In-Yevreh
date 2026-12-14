@@ -10,8 +10,8 @@ function harness(posts=[]){
  const doc={querySelector:Q,getElementById:id=>Q('#'+id)};
  class WebForm{constructor(){} append(){} *[Symbol.iterator](){yield ['title',Q('[name=title]').value];yield ['body',Q('[name=body]').value];}}
  const api=async(q,b)=>{requests.push(b??q);if(b?.action==='save_draft')return {draft:{id:'draft-1',revision:1}};if(b?.action==='update_blog')return {id:'draft-1',revision:2};if(b?.action==='publish_blog')return {id:'draft-1',revision:3};return {rows:q?.tab==='preview_blog'?posts:[]}};
- const exec=new Function('document','api','FormData','renderBlogPost','clearBlogMotion','bindBlogMotion','location','view','esc','normalizeBlogLayout','blogWritingColors','BLOG_TEMPLATES','blogTemplate','blogTemplateDefaults','window','storyParagraphs','storyPositionAt','renderBlogGlassBackdrop','bindBlogGlassMotion',`let active='Blog',role='owner',generation=0;${script};return persistentEditor();`);
- const run=exec(doc,api,WebForm,renderBlogPost,()=>{},()=>{},{origin:'https://preview.example.com'},Q('#view'),String,normalizeBlogLayout,blogWritingColors,BLOG_TEMPLATES,blogTemplate,blogTemplateDefaults,{confirm:()=>true},storyParagraphs,storyPositionAt,renderBlogGlassBackdrop,bindBlogGlassMotion);
+ const exec=new Function('document','api','FormData','renderBlogPost','clearBlogMotion','bindBlogMotion','location','view','esc','normalizeBlogLayout','blogWritingColors','BLOG_TEMPLATES','blogTemplate','blogTemplateDefaults','window','storyParagraphs','storyPositionAt','renderBlogGlassBackdrop','bindBlogGlassMotion','getComputedStyle',`let active='Blog',role='owner',generation=0;${script};return persistentEditor();`);
+ const run=exec(doc,api,WebForm,renderBlogPost,()=>{},()=>{},{origin:'https://preview.example.com'},Q('#view'),String,normalizeBlogLayout,blogWritingColors,BLOG_TEMPLATES,blogTemplate,blogTemplateDefaults,{confirm:()=>true},storyParagraphs,storyPositionAt,renderBlogGlassBackdrop,bindBlogGlassMotion,()=>({paddingLeft:"24",paddingRight:"24"}));
  return {Q,run,requests};
 }
 test('template gallery opens first, then preset canvas, preview, and back preserve text',async()=>{const t=harness();await t.run;assert.equal(t.Q('#blogCompose').hidden,true);assert.equal(t.Q('#templateGallery').hidden,false);assert.match(t.Q('#templateCards').innerHTML,/Sunday Reflection/);t.Q('#templateCards').onclick({target:{closest:()=>({dataset:{blogTemplate:'reflection'}})}});assert.equal(t.Q('#blogCompose').hidden,false);assert.match(t.Q('#canvasBackground').innerHTML,/faith_in_the_everyday/);t.Q('[name=title]').value='Existing words';t.Q('[name=body]').value='Keep this';t.Q('#showSite').onclick();assert.equal(t.Q('#blogReview').hidden,false);assert.match(t.Q('#articlePreview').innerHTML,/Existing words/);t.Q('#backToWriting').onclick();assert.equal(t.Q('[name=body]').value,'Keep this');assert.equal(t.Q('#blogCompose').hidden,false);});
@@ -152,4 +152,19 @@ test('thumbnail capture draws a frame from the selected local video, at a bounde
  }};
  const still=await captureBlogVideoStill('blob:selected-clip',doc,200);assert.equal(still.type,'image/jpeg');assert.equal(frameSource,'blob:selected-clip');assert.equal(frameTime,.12);assert.equal(doc.canvas.width,640);assert.equal(doc.canvas.height,360);assert.equal(movie.src,'');
  assert.equal(await captureBlogVideoStill('https://example.test/file.mp4',doc,200),null);
+});
+test('the whole glass writing box can move independently while long copy remains in the reading flow',async()=>{
+ const t=harness();await t.run;t.Q('#templateCards').onclick({target:{closest:()=>({dataset:{blogTemplate:'reflection'}})}});t.Q('#storyGlass').onchange({target:{checked:true}});
+ const panel=t.Q('#canvasStage'),grip=t.Q('#writingBoxGrip');panel.clientWidth=448;grip.setPointerCapture=()=>{};
+ t.Q('#writingBoxX').oninput({target:{value:'75'}});t.Q('#writingBoxY').oninput({target:{value:'50'}});assert.equal(panel.dataset.boxPositioned,'true');
+ assert.equal(t.Q('#writingBoxXValue').textContent,'75%');assert.equal(t.Q('#writingBoxYValue').textContent,'50%');
+ grip.onpointerdown({pointerId:1,isPrimary:true,button:0,clientX:160,clientY:240});grip.onpointermove({pointerId:1,clientX:144,clientY:195});grip.onpointerup({pointerId:1});
+ assert.equal(t.Q('#writingBoxXValue').textContent,'50%');assert.equal(t.Q('#writingBoxYValue').textContent,'30%');
+ t.Q('#writingTitlePosition').onchange({target:{value:'right'}});t.Q('[name=title]').value='Separate title';t.Q('[name=body]').value=('Paragraph.\n\n').repeat(30)+'Last line stays visible.';t.Q('#showSite').onclick();
+ assert.match(t.Q('#articlePreview').innerHTML,/data-panel-x="50" data-panel-y="30"[^>]*margin-inline-start:calc\(\(100% - min\(84%,680px\)\) \* 0\.5\).*text-align:right.*Last line stays visible\./);
+ assert.match(t.Q('#articlePreview').innerHTML,/width:calc\(min\(100%,544px\) \* 0\.3\)/);t.Q('#backToWriting').onclick();
+ await t.Q('#savedDraft').onsubmit({preventDefault(){}});const saved=t.requests.find(x=>x.action==='save_draft').blog_layout;
+ assert.deepEqual(normalizeBlogLayout(saved).writing.panel,{x:50,y:30});assert.equal(saved.writing.titleAlign,'right');assert.match(renderBlogFeed([{id:'box',title:'Title',body:'Body',blog_layout:saved}],'#box').html,/data-panel-x="50" data-panel-y="30"/);
+ assert.equal(normalizeBlogLayout({...saved,writing:{panel:{x:101,y:20}}}).writing,undefined);
+ t.Q('#resetWritingBox').onclick();assert.equal(panel.dataset.boxPositioned,'false');assert.equal(t.Q('#writingTitlePosition').value,'right');
 });
