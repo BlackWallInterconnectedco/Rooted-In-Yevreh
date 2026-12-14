@@ -36,7 +36,8 @@ function textDesign(input){
  const title=textHex(input.title),body=textHex(input.body),opacity=Number.isInteger(input.opacity)&&input.opacity>=0&&input.opacity<=100?input.opacity:null;
  const border=['none','line'].includes(input.border)?input.border:null;
  const titleAlign=WRITING_ALIGN.has(input.titleAlign)?input.titleAlign:null,bodyAlign=WRITING_ALIGN.has(input.bodyAlign)?input.bodyAlign:null;
- const out={...(titleAlign?{titleAlign}:{}),...(bodyAlign?{bodyAlign}:{}),...(title?{title}:{}),...(body?{body}:{}),...(opacity!==null?{opacity}:{}),...(border?{border}:{})};
+ const panel=input.panel&&Number.isInteger(input.panel.x)&&input.panel.x>=0&&input.panel.x<=100&&Number.isInteger(input.panel.y)&&input.panel.y>=0&&input.panel.y<=100?{x:input.panel.x,y:input.panel.y}:null;
+ const out={...(panel?{panel}:{}),...(titleAlign?{titleAlign}:{}),...(bodyAlign?{bodyAlign}:{}),...(title?{title}:{}),...(body?{body}:{}),...(opacity!==null?{opacity}:{}),...(border?{border}:{})};
  return Object.keys(out).length?out:null;
 }
 const STORY_ALIGN=new Set(['left','center','right','full']);
@@ -234,13 +235,16 @@ export function renderBlogPost(post,{email=false,href=null,thumbnail=false,immer
    const alpha=writing.opacity===undefined?(dark?.70:.76):writing.opacity/100;
    const tint=data.glass?'rgba('+(dark?'12,28,52':'255,249,237')+','+alpha+')':surface,edge=writing.border==='line'?'border:1px solid rgba(218,188,122,.7);':writing.border==='none'?'border:0;':'';
    const ratio=data.hero?.ratio||data.templateRatio||'wide';
+   const panel=data.glass?writing.panel:null;
+   const boxPosition=panel?'width:min(84%,680px);margin-inline-start:calc((100% - min(84%,680px)) * '+panel.x/100+');':'max-width:680px;margin:0 auto;';
+   const opening=panel?'width:calc(min(100%,'+GLASS_COVER_WIDTHS[ratio]+'px) * '+panel.y/100+');min-height:56px;':'width:100%;max-width:'+GLASS_COVER_WIDTHS[ratio]+'px;';
    const frame=HERO_FRAMES[data.hero?.frame]||'0';
    const control=video?'<button type="button" data-blog-motion-toggle aria-label="Play background video" style="position:absolute;right:16px;top:16px;z-index:3;border:1px solid #fff6e7;border-radius:30px;background:rgba(15,27,48,.84);color:#fff6e7;padding:8px 12px">Play background</button>':'';
    const kicker=data.hero?.kicker||blogTemplate(data.template)?.kicker;
    return '<article '+(data.glass?'data-blog-glass ':'')+(immersive?'data-immersive-post ':'')+'style="position:relative;isolation:isolate;min-height:85svh;overflow:clip;background:'+surface+';border-radius:12px;border:'+frame+';overflow-wrap:anywhere">'+layer+control+
     '<div style="position:relative;padding:0 clamp(16px,6vw,70px) clamp(24px,7vh,64px);font-family:'+font+';'+text+'">'+
-    '<div data-glass-cover-window="'+ratio+'" aria-hidden="true" style="width:100%;max-width:'+GLASS_COVER_WIDTHS[ratio]+'px;aspect-ratio:'+HERO_RATIOS[ratio]+';margin:0 auto;pointer-events:none"></div>'+
-    '<section aria-label="Story" data-blog-glass-panel style="max-width:680px;box-sizing:border-box;margin:0 auto;background:'+tint+';'+(data.glass?'backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);':'')+edge+'padding:clamp(20px,5vw,46px)">'+
+    '<div data-glass-cover-window="'+ratio+'" aria-hidden="true" style="'+opening+'aspect-ratio:'+HERO_RATIOS[ratio]+';margin:0 auto;pointer-events:none"></div>'+
+    '<section aria-label="Story" data-blog-glass-panel '+(panel?'data-panel-x="'+panel.x+'" data-panel-y="'+panel.y+'" ':'')+'style="'+boxPosition+'box-sizing:border-box;background:'+tint+';'+(data.glass?'backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);':'')+edge+'padding:clamp(20px,5vw,46px)">'+
     (kicker?'<p style="color:'+accent+';font-size:12px;letter-spacing:.12em;font-weight:700">'+nl(kicker)+'</p>':'')+title+storyBody+
     (data.hero?.credit?'<small>'+nl(data.hero.credit)+'</small>':'')+'</section></div></article>';
   }
