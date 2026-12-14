@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {blogWritingColors,renderBlogGlassBackdrop,bindBlogMotion,bindBlogGlassMotion,clearBlogMotion,BLOG_TEMPLATES,blogTemplate,blogTemplateDefaults,storyParagraphs,storyPositionAt,normalizeBlogLayout,renderBlogPost} from '../assets/blog-layout.mjs';
+import {renderBlogFeed,blogWritingColors,renderBlogGlassBackdrop,bindBlogMotion,bindBlogGlassMotion,clearBlogMotion,BLOG_TEMPLATES,blogTemplate,blogTemplateDefaults,storyParagraphs,storyPositionAt,normalizeBlogLayout,renderBlogPost} from '../assets/blog-layout.mjs';
 import {readFileSync} from 'node:fs';const html=readFileSync(new URL('../admin/index.html',import.meta.url),'utf8');
 const script=html.slice(html.indexOf('async function persistentEditor()'),html.indexOf("document.addEventListener('click'",html.indexOf('async function persistentEditor()')));
 test('Rooted templates round-trip as finished layouts and support a blank design',()=>{assert.equal(BLOG_TEMPLATES.length,5);for(const t of BLOG_TEMPLATES){const n=normalizeBlogLayout(blogTemplateDefaults(t.id));assert.equal(n.template,t.id);assert.equal(n.templateCover,Boolean(t.art));const output=renderBlogPost({title:'Example',body:'Words',blog_layout:n});if(t.art)assert.ok(output.includes(t.art));else assert.doesNotMatch(output,/<header/);} });
@@ -96,4 +96,27 @@ test('Test posts gallery shows a paused cover thumbnail and links to the exact a
  assert.match(card,/<video aria-hidden="true" muted playsinline preload="metadata" data-still-src="https:\/\/example.test\/cover.mp4#t=0.1"/);
  assert.match(card,/A &amp; B/);assert.match(card,/&lt;script&gt;/);assert.doesNotMatch(card,/autoplay|data-blog-motion|<script>/);
  const poster=renderBlogPost({...post,blog_layout:{...post.blog_layout,blocks:[...post.blog_layout.blocks,{type:'photo',alt:'Poster',url:'https://example.test/poster.png'}],hero:{index:0,poster:1}}},{thumbnail:true});assert.match(poster,/<img src="https:\/\/example.test\/poster.png"/);assert.doesNotMatch(poster,/<video/);
+});
+test('reader deep-links to the selected post while retaining its neighbors and long text',()=>{
+ const layout={...blogTemplateDefaults('reflection'),glass:true,writing:{title:'#eeddcc',body:'#ffffff',border:'none'}};
+ const posts=[{id:'newest',title:'Newest',body:'First entry'},{id:'chosen',title:'Chosen <title>',body:('Read this paragraph.\n\n').repeat(40)+'Last line of chosen article.',blog_layout:layout},{id:'older',title:'Older',body:'Next entry',blog_layout:{...layout,glass:false}}];
+ const feed=renderBlogFeed(posts,'#chosen');assert.equal(feed.initial,1);assert.match(feed.html,/data-reader-post="0".*data-reader-post="1".*Last line of chosen article\..*data-reader-post="2"/s);
+ assert.match(feed.html,/Chosen &lt;title&gt;/);assert.match(feed.html,/color:#eeddcc/);const older=feed.html.slice(feed.html.indexOf('data-reader-post="2"'));assert.match(older,/data-immersive-post/);assert.doesNotMatch(older,/backdrop-filter/);
+ assert.deepEqual(renderBlogFeed(posts,'#missing'),{html:'',initial:-1,missing:true});assert.equal(renderBlogFeed(posts,'#%--').missing,true);assert.equal(renderBlogFeed(posts).initial,0);
+});
+test('the isolated reader preserves natural long scrolling and plays only the active frame',async()=>{
+ const reader=readFileSync(new URL('../blog/index.html',import.meta.url),'utf8');
+ assert.match(reader,/scroll-snap-type:y proximity/);assert.match(reader,/\.reader-frame\{[^}]*min-height:100svh/);assert.doesNotMatch(reader,/scroll-snap-type:y mandatory/);
+ const module=reader.match(/<script type="module">\s*import[^\n]+\n([\s\S]*?)<\/script>/)[1];
+ const posts=['first','selected','last'].map(id=>({id,title:id,body:'body'}));
+ const events={},elements=new Map(),frames=[],moviePlays=[],moviePauses=[];let position=-1;
+ const movie=i=>({play(){moviePlays.push(i);return Promise.resolve();},pause(){moviePauses.push(i);}});
+ for(let i=0;i<posts.length;i++){const m=movie(i);frames.push({querySelector:s=>s.startsWith('video')?m:null,querySelectorAll:()=>[m],scrollIntoView:()=>{position=i;},focus(){},getBoundingClientRect:()=>({top:(i-position)*800,bottom:(i-position+1)*800})});}
+ const view={querySelectorAll:s=>s==='.reader-frame'?frames:[]};elements.set('#posts',view);
+ const document={visibilityState:'visible',querySelector(s){if(!elements.has(s))elements.set(s,{hidden:false,textContent:''});return elements.get(s);},documentElement:{classList:{add(){}}},addEventListener(n,fn){events[n]=fn;}};
+ let limited=false;
+ const run=new Function('document','fetch','renderBlogFeed','bindBlogMotion','location','addEventListener','matchMedia','requestAnimationFrame','innerHeight','return (async()=>{'+module+'})()');
+ await run(document,async()=>({status:200,ok:true,json:async()=>({rows:posts})}),renderBlogFeed,(pane,opts)=>{limited=opts.autoplay===false;},{hash:'#selected'},(n,fn)=>{events[n]=fn;},()=>({matches:false}),fn=>fn(),800);
+ assert.equal(limited,true);assert.equal(position,1);assert.deepEqual(moviePlays,[1]);
+ elements.get('#next').onclick();events.scroll();assert.equal(position,2);assert.deepEqual(moviePlays,[1,2]);assert.deepEqual(moviePauses,[1]);
 });
