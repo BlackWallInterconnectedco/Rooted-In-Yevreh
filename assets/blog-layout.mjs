@@ -70,6 +70,11 @@ export function normalizeBlogLayout(value){
  }
  const template=blogTemplate(value.template),writing=textDesign(value.writing);return {font:value.font,color:value.color,theme:value.theme==='night'?'night':'paper',...(value.glass===true?{glass:true}:{}),...(writing?{writing}:{}),blocks,...(template?{template:template.id,templateCover:Boolean(template.art&&value.templateCover!==false),...(template.art&&Object.hasOwn(HERO_RATIOS,value.templateRatio)?{templateRatio:value.templateRatio}:{})}:{}),...(hero?{hero}:{})};
 }
+export function blogWritingColors(layout,{email=false,cover=false}={}){
+ const dark=!email&&layout.theme==='night',writing=email?{}:(layout.writing??{});
+ const palette=dark?nightColors:COLORS,accent=Object.hasOwn(palette,layout.color)?palette[layout.color]:palette.navy;
+ return {accent,title:textHex(writing.title)||(cover?'#fff6e7':accent),body:textHex(writing.body)||(dark?'#fff6e8':'#28262a')};
+}
 const nl=s=>escBlog(s).replace(/\r?\n/g,'<br>');
 const mediaSource=b=>b?.asset?'/api/admin-records?tab=blog_media&asset='+encodeURIComponent(b.asset):b?.url??'';
 export function renderBlogGlassBackdrop(still,video,{sticky=false,primary=false,position='center'}={}){
@@ -113,7 +118,7 @@ function renderHero(post,data,{email,href}){
  return '<header style="position:relative;overflow:hidden;isolation:isolate;aspect-ratio:'+aspect+';min-height:'+'210px'+';border:'+frame+';border-radius:12px;background:#101b2e;display:flex;align-items:flex-end;color:#fff6e7;'+'margin-bottom:20px'+'">'+backdrop+movie+
   '<div aria-hidden="true" style="position:absolute;inset:0;background:linear-gradient(0deg,'+(h.shade==='soft'?'#070b16dc,#07102036':'#070b16f3,#07102070')+')"></div>'+controls+
   '<div style="position:relative;padding:clamp(16px,5vw,40px);width:100%;overflow-wrap:anywhere">'+(h.kicker?'<p style="font:600 12px Arial,sans-serif;letter-spacing:.12em;color:#ffdda1">'+escBlog(h.kicker)+'</p>':'')+
-  '<h1 style="font-size:clamp(26px,5vw,48px);line-height:1.12;margin:0;color:'+(data.writing?.title||'#fff6e7')+'">'+nl(post.title)+'</h1>'+
+  '<h1 style="font-size:clamp(26px,5vw,48px);line-height:1.12;margin:0;color:'+blogWritingColors(data,{cover:true}).title+'">'+nl(post.title)+'</h1>'+
   (h.credit?'<p style="font:13px Arial,sans-serif;margin:10px 0 0;color:#fff3db">'+escBlog(h.credit)+'</p>':'')+
   (video&&!safeVideo?'<p><a style="color:#ffdda1" href="'+escBlog(mediaSource(b))+'" rel="noopener noreferrer">Open cover video</a></p>':'')+'</div></header>';
 }
@@ -139,7 +144,9 @@ export function clearBlogMotion(root){motionControllers.get(root)?.abort();motio
 
 export function renderBlogPost(post,{email=false,href=null}={}){
  const data=normalizeBlogLayout(post.blog_layout)??normalizeBlogLayout(null);
- const dark=!email&&data.theme==='night',writing=email?{}:(data.writing??{});const text='color:'+(writing.body||(dark?'#fff6e8':'#28262a'))+';line-height:1.65;font-size:16px', accent=(dark?nightColors:COLORS)[data.color],font=FONTS[data.font];const surface=dark?'#142543':'#fff9ed';
+ const dark=!email&&data.theme==='night',writing=email?{}:(data.writing??{});
+ const ink=blogWritingColors(data,{email}),accent=ink.accent;
+ const text='color:'+ink.body+';line-height:1.65;font-size:16px',font=FONTS[data.font],surface=dark?'#142543':'#fff9ed';
  const renderBlock=(b,i)=>{
   if(data.hero&&(i===data.hero.index||i===data.hero.poster))return '';
   if(b.type==='heading')return '<h2 style="color:'+accent+';line-height:1.2;margin:24px 0 8px">'+nl(b.text)+'</h2>';
@@ -164,7 +171,7 @@ export function renderBlogPost(post,{email=false,href=null}={}){
   else trailing.push(rendered);
  }
  const storyBody=slots[0].join('')+paragraphs.map((p,i)=>'<p>'+nl(p)+'</p>'+slots[i+1].join('')).join('')+trailing.join('');
- const title='<h1 style="color:'+(writing.title||accent)+';line-height:1.15;margin:8px 0 16px">'+nl(post.title)+'</h1>';
+ const title='<h1 style="color:'+ink.title+';line-height:1.15;margin:8px 0 16px">'+nl(post.title)+'</h1>';
  const hero=renderHero(post,data,{email,href});
  const story='<div style="font-family:'+font+';'+text+'">'+hero+((email||!hero)?title:'')+storyBody+'</div>';
  if(!email&&data.glass&&hero){
