@@ -90,7 +90,18 @@ async function render(){
 }
 
 const mode=document.querySelector('#mode'),access=document.querySelector('#access');
-async function api(params,body){const epoch=sessionEpoch;const r=await fetch('/api/admin-records'+(params?'?'+new URLSearchParams(params):''),{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});if(r.status===401&&live&&epoch===sessionEpoch){setLive(false);notice.textContent='Your session has expired. Please sign in again.';}const data=await r.json();if(!r.ok||!data.ok)throw Object.assign(new Error(data.error||'Request unsuccessful'),{status:r.status});return data;}
+async function api(params,body){
+ const epoch=sessionEpoch;
+ const r=await fetch('/api/admin-records'+(params?'?'+new URLSearchParams(params):''),{method:body?'POST':'GET',credentials:'same-origin',redirect:'error',cache:'no-store',...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
+ let data;
+ try{
+  if(!/^application\/json(?:;|$)/i.test(r.headers.get('content-type')||''))throw Error();
+  data=await r.json();
+ }catch{throw Object.assign(new Error('The preview returned a page instead of a response.'),{status:r.status,unexpectedResponse:true});}
+ if(r.status===401&&live&&epoch===sessionEpoch){setLive(false);notice.textContent='Your session has expired. Please sign in again.';}
+ if(!r.ok||!data?.ok)throw Object.assign(new Error(data?.error||'Request unsuccessful'),{status:r.status});
+ return data;
+}
 function setLive(value,userRole=null,features={}){
  cleanupView();sessionEpoch++;generation++;live=value&&['owner','support'].includes(userRole);role=live?userRole:null;studioScope=features.scope||'test';teamAvailable=features.team===true;active='Overview';
  mode.textContent=live?'Authenticated · private drafts':'Signed out · secure sign-in required';
@@ -99,7 +110,7 @@ function setLive(value,userRole=null,features={}){
 }
 function loginView(){
  const current=++generation;notice.textContent='';
- view.innerHTML='<div class="panel editor"><h1>Secure Creator Studio</h1><p class="muted">Authorized owner and support accounts only.</p><form id="login"><label>Email<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" aria-describedby="loginFeedback" required></label><p id="loginFeedback" class="login-feedback" role="alert" tabindex="-1"></p><button class="action">Sign in</button></form><p><button class="secondary" type="button" id="forgot">Forgot password?</button></p><p class="note">New owners set up their accounts from a private email invitation.</p></div>';
+ view.innerHTML='<div class="panel editor"><h1>Secure Creator Studio</h1><p class="muted">Authorized owner and support accounts only.</p><form id="login" method="post"><label>Email<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" aria-describedby="loginFeedback" required></label><p id="loginFeedback" class="login-feedback" role="alert" tabindex="-1"></p><button class="action">Sign in</button></form><p><button class="secondary" type="button" id="forgot">Forgot password?</button></p><p class="note">New owners set up their accounts from a private email invitation.</p><p><a href="/admin/">Use the original admin</a></p></div>';
  document.querySelector('#forgot').onclick=recoveryView;
  const form=document.querySelector('#login'),feedback=form.querySelector('#loginFeedback'),pass=form.querySelector('[name=password]'),btn=form.querySelector('button');
  const clearFeedback=()=>{feedback.textContent='';pass.removeAttribute('aria-invalid');};
@@ -112,8 +123,8 @@ function loginView(){
    const session=await api({tab:'session'});if(current===generation)setLive(true,session.role,session);
   }catch(err){
    if(current!==generation)return;
-   const invalid=!accepted&&err.status===401;
-   feedback.textContent=invalid?'Email or password is incorrect. Try again or use Forgot password.':err.status===429?'Too many attempts. Wait a moment and try again.':'Could not sign in. Try again in a moment.';
+   const invalid=!accepted&&!err.unexpectedResponse&&err.status===401;
+   feedback.textContent=err.unexpectedResponse?'The preview didn’t return a sign-in response. Open the original admin in this browser, then try this page again.':accepted&&err.status===401?'Your password was accepted, but this browser couldn’t keep the session. Open the original admin in the same browser.':invalid?'Email or password is incorrect. Try again or use Forgot password.':err.status===429?'Too many attempts. Wait a moment and try again.':'Could not sign in. Try again in a moment.';
    if(invalid)pass.setAttribute('aria-invalid','true');
    feedback.focus();
   }finally{pass.value='';btn.disabled=false;}

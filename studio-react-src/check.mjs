@@ -12,7 +12,17 @@ const server=createServer(async(req,res)=>{
  if(u.pathname==='/api/admin-records'){
    const tab=u.searchParams.get('tab');const role=req.headers.cookie?.includes('editor')?'support':'owner';
    res.setHeader('Content-Type','application/json');
-   if(req.method==='POST'){res.setHeader('Set-Cookie','fixture=; Max-Age=0; Path=/');res.end('{"ok":true}');return;}
+   if(req.method==='POST'){
+    let raw='';for await(const chunk of req)raw+=chunk;
+    const data=JSON.parse(raw);
+    if(data.action==='login'){
+     if(data.password==='html-fixture'){res.statusCode=401;res.setHeader('Content-Type','text/html');return res.end('<p>Preview authentication required</p>');}
+     if(data.password==='cookie-fixture')return res.end('{"ok":true}');
+     if(data.email!=='owner@example.invalid'||data.password!=='local-fixture-only'){res.statusCode=401;return res.end('{"ok":false}');}
+     res.setHeader('Set-Cookie','fixture=owner; Secure; HttpOnly; SameSite=Strict; Path=/');return res.end('{"ok":true}');
+    }
+    res.setHeader('Set-Cookie','fixture=; Max-Age=0; Path=/');res.end('{"ok":true}');return;
+   }
    if(!req.headers.cookie){res.statusCode=401;res.end('{"ok":false}');return;}
    if(tab==='session')return res.end(JSON.stringify({ok:true,scope:'test',role,team:false}));
    if(role!=='owner'&&['Meetings','Messages','Subscribers'].includes(tab)){res.statusCode=403;res.end('{"ok":false}');return;}
@@ -40,6 +50,25 @@ try{
  await anonymous.page.goto(origin+'/admin/react/');
  await anonymous.page.getByRole('heading',{name:'Secure Creator Studio'}).waitFor();
  assert.ok(!anonymous.files.some(x=>/react-dashboard|react-editor|blog-layout/.test(x)));
+ await anonymous.page.getByLabel('Email',{exact:true}).fill('owner@example.invalid');
+ await anonymous.page.getByLabel('Password',{exact:true}).fill('wrong-fixture');
+ await anonymous.page.getByRole('button',{name:'Sign in',exact:true}).click();
+ await anonymous.page.getByRole('alert').getByText(/Email or password is incorrect/).waitFor();
+ await anonymous.page.getByLabel('Password',{exact:true}).fill('html-fixture');
+ await anonymous.page.getByRole('button',{name:'Sign in',exact:true}).click();
+ await anonymous.page.getByRole('alert').getByText(/didn’t return a sign-in response/).waitFor();
+ await anonymous.page.getByLabel('Password',{exact:true}).fill('cookie-fixture');
+ await anonymous.page.getByRole('button',{name:'Sign in',exact:true}).click();
+ await anonymous.page.getByRole('alert').getByText(/couldn’t keep the session/).waitFor();
+ await anonymous.page.getByLabel('Password',{exact:true}).fill('local-fixture-only');
+ await anonymous.page.getByRole('button',{name:'Sign in',exact:true}).click();
+ await anonymous.page.locator('[data-react-dashboard]').waitFor();
+ await anonymous.page.goto(origin+'/admin/');
+ await anonymous.page.getByRole('heading',{name:'Creative tools'}).waitFor();
+ await anonymous.page.goto(origin+'/admin/react/');
+ await anonymous.page.locator('[data-react-dashboard]').waitFor();
+ await anonymous.page.getByRole('button',{name:'Sign out'}).click();
+ await anonymous.page.getByRole('heading',{name:'Secure Creator Studio'}).waitFor();
  await anonymous.page.getByRole('button',{name:'Forgot password?'}).click();
  await anonymous.page.getByRole('heading',{name:/password/i}).waitFor();
  assert.deepEqual(anonymous.errors,[]);
@@ -96,5 +125,5 @@ try{
   }
   console.log(JSON.stringify({coldFixtureMedianMs:durations}));
  }
- console.log('Mobile-width Chromium: signed-out and recovery, support boundaries, owner records, on-demand editor, typing/preview and sign-out passed.');
+ console.log('Mobile-width Chromium: fresh login, wrong password, preview HTML, missing session, reuse across routes, recovery, support boundaries, owner records, on-demand editor, typing/preview and sign-out passed.');
 }finally{await browser.close();server.close();}
