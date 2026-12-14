@@ -183,3 +183,14 @@ test('shape presets and custom dimensions are independent of the box position an
  preset.onchange({target:{value:'auto'}});assert.equal(panel.dataset.boxShaped,'false');assert.equal(panel.dataset.boxPositioned,'true');assert.equal(t.Q('#writingBoxX').value,'100');
  assert.equal(normalizeBlogLayout({...saved,writing:{boxShape:{width:101,ratio:3}}}).writing,undefined);
 });
+test('social preparation gives four editable captions and never exports protected links to a platform',async()=>{
+ const layout={...blogTemplateDefaults('blank'),blocks:[{type:'video',asset:'11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222.mp4'}],hero:{index:0}};
+ const post={id:'sample',title:'Rooted & growing',body:'A new reflection https://private-preview.vercel.app/blog/#sample and <script> never runs.',blog_layout:layout};
+ const output=renderBlogPost(post,{social:true});for(const key of ['tiktok','instagram','facebook','x'])assert.match(output,new RegExp('data-social-channel="'+key+'"'));
+ assert.equal((output.match(/data-social-caption/g)||[]).length,4);assert.match(output,/Download cover video/);assert.match(output,/download=1/);assert.match(output,/A new reflection and &lt;script&gt;/);
+ assert.doesNotMatch(output,/private-preview\.vercel\.app|oauth|autoplay|<script>/i);
+ const external=Array.from(output.matchAll(/href="(https:[^"]+)"/g),m=>m[1]);assert.deepEqual(external,['https://www.tiktok.com/','https://www.instagram.com/','https://www.facebook.com/','https://x.com/']);
+ const t=harness([post]);await t.run;t.Q('#goTestPosts').onclick();assert.match(t.Q('#testSocialKit').innerHTML,/Rooted &amp; growing/);
+ t.Q('#templateCards').onclick({target:{closest:()=>({dataset:{blogTemplate:'reflection'}})}});t.Q('[name=title]').value='A draft';t.Q('[name=body]').value='Copy only';t.Q('#showSite').onclick();assert.match(t.Q('#draftSocialKit').innerHTML,/A draft/);
+ t.Q('#switchPreview').onclick();assert.equal(t.Q('#draftSocialBox').hidden,true);
+});
