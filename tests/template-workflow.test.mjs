@@ -110,13 +110,23 @@ test('the isolated reader preserves natural long scrolling and plays only the ac
  const module=reader.match(/<script type="module">\s*import[^\n]+\n([\s\S]*?)<\/script>/)[1];
  const posts=['first','selected','last'].map(id=>({id,title:id,body:'body'}));
  const events={},elements=new Map(),frames=[],moviePlays=[],moviePauses=[];let position=-1;
- const movie=i=>({play(){moviePlays.push(i);return Promise.resolve();},pause(){moviePauses.push(i);}});
+ const movies=[];const movie=i=>{const events={};return movies[i]={preload:'none',readyState:0,events,addEventListener(n,fn){(events[n]??=[]).push(fn);},setAttribute(n){this[n]=true;},fire(n){for(const fn of events[n]??[])fn();},play(){moviePlays.push(i);return Promise.resolve();},pause(){moviePauses.push(i);}};};
  for(let i=0;i<posts.length;i++){const m=movie(i);frames.push({querySelector:s=>s.startsWith('video')?m:null,querySelectorAll:()=>[m],scrollIntoView:()=>{position=i;},focus(){},getBoundingClientRect:()=>({top:(i-position)*800,bottom:(i-position+1)*800})});}
  const view={querySelectorAll:s=>s==='.reader-frame'?frames:[]};elements.set('#posts',view);
  const document={visibilityState:'visible',querySelector(s){if(!elements.has(s))elements.set(s,{hidden:false,textContent:''});return elements.get(s);},documentElement:{classList:{add(){}}},addEventListener(n,fn){events[n]=fn;}};
  let limited=false;
- const run=new Function('document','fetch','renderBlogFeed','bindBlogMotion','location','addEventListener','matchMedia','requestAnimationFrame','innerHeight','return (async()=>{'+module+'})()');
- await run(document,async()=>({status:200,ok:true,json:async()=>({rows:posts})}),renderBlogFeed,(pane,opts)=>{limited=opts.autoplay===false;},{hash:'#selected'},(n,fn)=>{events[n]=fn;},()=>({matches:false}),fn=>fn(),800);
- assert.equal(limited,true);assert.equal(position,1);assert.deepEqual(moviePlays,[1]);
+ const run=new Function('document','fetch','renderBlogFeed','bindBlogMotion','location','addEventListener','matchMedia','requestAnimationFrame','innerHeight','navigator','return (async()=>{'+module+'})()');
+ await run(document,async()=>({status:200,ok:true,json:async()=>({rows:posts})}),renderBlogFeed,(pane,opts)=>{limited=opts.autoplay===false;},{hash:'#selected'},(n,fn)=>{events[n]=fn;},()=>({matches:false}),fn=>fn(),800,{connection:{saveData:false}});
+ assert.equal(limited,true);assert.equal(position,1);assert.deepEqual(moviePlays,[1]);assert.equal(movies[1].preload,'auto');assert.equal(movies[2].preload,'none');movies[1].fire('playing');assert.equal(movies[1]['data-reader-frame-ready'],true);assert.equal(movies[2].preload,'metadata');assert.equal(movies[0].preload,'none');
  elements.get('#next').onclick();events.scroll();assert.equal(position,2);assert.deepEqual(moviePlays,[1,2]);assert.deepEqual(moviePauses,[1]);
+});
+test('the selected frame prioritizes a real still or branded fallback, without eager-loading offscreen covers',()=>{
+ const make=(id,art)=>({id,title:id,body:'Test',blog_layout:{...blogTemplateDefaults('blank'),glass:true,blocks:[art],hero:{index:0}}});
+ const id='11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222.mp4';
+ const feed=renderBlogFeed([make('behind',{type:'photo',alt:'Cover',url:'https://example.test/behind.png'}),make('active',{type:'video',asset:id}),make('ahead',{type:'video',url:'https://example.test/ahead.mp4'})],'#active').html;
+ const [,behind,active,ahead]=feed.split('<section class="reader-frame"');
+ assert.match(behind,/behind\.png.*loading="lazy"/);
+ assert.match(active,/rooted_in_purpose_blog_card\.webp.*loading="eager" fetchpriority="high"/);
+ assert.match(active,/data-blog-motion muted loop playsinline preload="metadata".*\/api\/admin-records/);
+ assert.match(ahead,/preload="none".*ahead\.mp4/);assert.doesNotMatch(ahead,/fetchpriority="high"|autoplay/);
 });
