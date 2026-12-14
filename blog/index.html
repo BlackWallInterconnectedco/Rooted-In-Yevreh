@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Rooted in Yevreh | Test Blog</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#07132e;color:#fff6e8;font:17px/1.6 system-ui}a{color:#efcf89}.reader-home,.reader-nav{position:fixed;z-index:5;line-height:1.1;font-size:13px;background:rgba(7,19,46,.92);color:#fff6e8;border:1px solid #938059;border-radius:999px}.reader-home a{color:inherit;text-decoration:none}.reader-home a+a{margin-left:12px;border-left:1px solid #938059;padding-left:12px}.reader-home{top:max(10px,env(safe-area-inset-top));left:12px;text-decoration:none;padding:10px 14px}.reader-nav{bottom:max(12px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:7px;padding:5px;white-space:nowrap}.reader-nav[hidden]{display:none}.reader-nav button{appearance:none;background:transparent;border:0;border-radius:999px;color:inherit;padding:9px;font:inherit;cursor:pointer}.reader-nav button:disabled{opacity:.4;cursor:default}.reader-nav :focus-visible,.reader-home:focus-visible{outline:2px solid #efcf89;outline-offset:2px}
+html.reader-live{scroll-snap-type:y proximity}.reader-frame{scroll-snap-align:start;min-height:100svh;outline:none}.reader-frame>article{width:100%;min-height:100svh!important;border-radius:0!important;padding-bottom:max(64px,env(safe-area-inset-bottom))!important}.reader-frame>article[data-immersive-post]{padding:0!important}.reader-frame>article[data-immersive-post]>div:last-child{min-height:100svh;padding-bottom:max(76px,env(safe-area-inset-bottom))!important}.reader-frame>article:not([data-immersive-post])>div{max-width:740px;margin:auto;padding-top:40px}.reader-frame img,.reader-frame video{max-width:100%}.reader-frame video[data-blog-motion]{opacity:0}.reader-frame video[data-blog-motion][data-reader-frame-ready]{opacity:1}#loadStatus{max-width:750px;margin:65px auto;padding:0 18px}@media(prefers-reduced-motion:reduce){html.reader-live{scroll-snap-type:none}}
+</style></head>
+<body><nav class="reader-home" aria-label="Back to administration"><a href="/admin/?view=studio&amp;section=posts">Creator Studio</a><a href="/admin/">Dashboard</a></nav><p id="loadStatus" role="status">Loading test posts…</p>
+<main id="posts" aria-label="Rooted in Yevreh test posts"></main>
+<nav class="reader-nav" id="readerNav" aria-label="Test post navigation" hidden><button type="button" id="previous">↑ Previous</button><span id="counter" aria-live="polite"></span><button type="button" id="next">Next ↓</button></nav>
+<script type="module">
+import {renderBlogFeed,bindBlogMotion} from "/assets/blog-layout.mjs";
+const clientSite=location.hostname==='rootedinyevreh.com';
+if(clientSite){document.querySelector('.reader-home').hidden=true;document.title='Rooted in Yevreh | Blog';}
+const view=document.querySelector('#posts'),loadStatus=document.querySelector('#loadStatus');
+try{
+ const r=await fetch(clientSite?'/api/rooted-public-blog':'/api/admin-records?tab=published_preview_site',{credentials:'same-origin',cache:'no-store'});
+ if(r.status===401)loadStatus.textContent='Sign in to Creator Studio to read this protected test blog.';
+ else if(!r.ok)loadStatus.textContent=(clientSite?'The blog is temporarily unavailable.':'The test blog is temporarily unavailable.');
+ else{
+  const {rows}=await r.json(),feed=renderBlogFeed(rows,location.hash);
+  if(!feed.html)loadStatus.textContent=feed.missing?'That test post is not available.':(clientSite?'New articles are coming soon.':'No posts have been published to the test site yet.');
+  else{
+   view.innerHTML=feed.html;loadStatus.hidden=true;document.documentElement.classList.add('reader-live');
+   const frames=Array.from(view.querySelectorAll('.reader-frame')),nav=document.querySelector('#readerNav'),prior=document.querySelector('#previous'),next=document.querySelector('#next'),counter=document.querySelector('#counter'),reduced=matchMedia('(prefers-reduced-motion: reduce)');
+   const manuallyPaused=new WeakSet();let current=-1,ticking=false;
+   bindBlogMotion(view,{autoplay:false});
+   for(const frame of frames){
+    const movie=frame.querySelector('video[data-blog-motion]'),button=frame.querySelector('[data-blog-motion-toggle]');
+    if(movie){
+     const showFrame=()=>{movie.setAttribute('data-reader-frame-ready','');};
+     if(!movie.getAttribute('poster')){movie.addEventListener('loadeddata',showFrame,{once:true});if(movie.readyState>=2)showFrame();}
+     movie.addEventListener('playing',showFrame,{once:true});
+    }
+    if(movie&&button)button.addEventListener('click',()=>{if(movie.paused)manuallyPaused.delete(movie);else manuallyPaused.add(movie);},true);
+   }
+   nav.hidden=frames.length<2;
+   function warmNext(index){
+    if(current!==index||document.hidden||reduced.matches||navigator.connection?.saveData)return;
+    const upcoming=frames[index+1]?.querySelector('video[data-blog-motion]');
+    if(upcoming&&upcoming.preload==='none')upcoming.preload='metadata';
+   }
+   function select(index,force=false){
+    if(index<0||index>=frames.length||(index===current&&!force))return;
+    if(index!==current&&current>=0)for(const media of frames[current].querySelectorAll('video,audio'))media.pause();
+    current=index;prior.disabled=index===0;next.disabled=index===frames.length-1;counter.textContent=(index+1)+' / '+frames.length;
+    const movie=frames[index].querySelector('video[data-blog-motion]');
+    if(movie&&document.visibilityState==='visible'&&!reduced.matches&&!manuallyPaused.has(movie)){
+     if(!navigator.connection?.saveData)movie.preload='auto';
+     if(movie.readyState>=2)warmNext(index);
+     else movie.addEventListener('playing',()=>warmNext(index),{once:true});
+     movie.play().catch(()=>{});
+    }else if(!movie)requestAnimationFrame(()=>warmNext(index));
+   }
+   function go(index,focus=false){
+    if(!frames[index])return;
+    frames[index].scrollIntoView({block:'start',behavior:focus&&!reduced.matches?'smooth':'instant'});
+    if(focus)frames[index].focus({preventScroll:true});
+   }
+   function trackVisible(){
+    ticking=false;const mid=innerHeight*.5;
+    const index=frames.findIndex(f=>{const box=f.getBoundingClientRect();return box.top<=mid&&box.bottom>mid;});
+    if(index>=0)select(index);
+   }
+   addEventListener('scroll',()=>{if(!ticking){ticking=true;requestAnimationFrame(trackVisible);}},{passive:true});
+   addEventListener('resize',trackVisible,{passive:true});
+   addEventListener('hashchange',()=>{const target=renderBlogFeed(rows,location.hash).initial;if(target>=0){go(target);select(target);}});
+   document.addEventListener('visibilitychange',()=>{if(document.hidden){for(const media of view.querySelectorAll('video,audio'))media.pause();}else select(current,true);});
+   prior.onclick=()=>go(current-1,true);next.onclick=()=>go(current+1,true);
+   go(feed.initial);select(feed.initial);requestAnimationFrame(trackVisible);
+  }
+ }
+}catch{loadStatus.hidden=false;loadStatus.textContent=(clientSite?'The blog is temporarily unavailable.':'The test blog is temporarily unavailable.');}
+</script></body></html>
