@@ -1,0 +1,14 @@
+{
+  "dependencies": {
+    "@sparticuz/chromium": "158.0.1",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.66.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "private": true,
+  "scripts": {
+    "build": "esbuild dashboard.jsx --bundle --minify --define:process.env.NODE_ENV='\"production\"' --format=esm --legal-comments=inline --outfile=../assets/admin-react-dashboard.mjs",
+    "check": "node check.mjs"
+  }
+}
