@@ -78,7 +78,7 @@ async function publications(){
    if(choices[Number(article.value)]?.id!==choice.id||mode.value!==change||(when&&new Date(date.value).getTime()!==when.getTime()))return;
    const confirmButton=document.createElement('button');confirmButton.type='button';confirmButton.className='action';confirmButton.textContent=change==='withdraw'?'Confirm removal':when?'Confirm schedule':'Confirm publication';
    panel.append(confirmButton);
-   const articlePreview=document.createElement('div');articlePreview.innerHTML=renderBlogPost(result);
+   const articlePreview=document.createElement('div');articlePreview.innerHTML=renderBlogPost(result,{immersive:true});
    panel.append(articlePreview);
    status.textContent=when?'Review for '+when.toLocaleString()+'. No email will be sent.':'Review only. Nothing has changed on the public site.';
    confirmButton.onclick=async()=>{

@@ -43,8 +43,17 @@ begin
 end;$f$;
 revoke all on function rooted_release.owner_id() from public,anon,authenticated;
 
+-- Only integer CSS controls survive into the public snapshot.
+create function rooted_release.design_integer(v jsonb,lo integer,hi integer) returns integer
+language sql immutable set search_path='' as $f$
+ select case when jsonb_typeof(v)='number' and (v#>>'{}') ~ '^[0-9]{1,3}$'
+ then case when (v#>>'{}')::integer between lo and hi then (v#>>'{}')::integer end end;
+$f$;
+revoke all on function rooted_release.design_integer(jsonb,integer,integer) from public,anon,authenticated;
+
 create function rooted_release.clean_design(l jsonb) returns jsonb language plpgsql immutable set search_path='' as $f$
-declare blocks jsonb; entry jsonb; clean jsonb:='[]';
+declare blocks jsonb; entry jsonb; clean jsonb:='[]'; w jsonb:=l->'writing';
+ px integer; py integer; box jsonb; writing jsonb;
 begin
  if jsonb_typeof(l) is distinct from 'object' or coalesce(l->'hero','null'::jsonb)<>'null'::jsonb
  or l::text ~* '(vercel[.]app|/api/admin-records|/storage/v1/object/(sign|authenticated)|token_hash=)'
@@ -58,13 +67,29 @@ begin
   then raise exception 'Approve a public copy before using custom media' using errcode='22023';end if;
   clean:=clean||jsonb_build_array(jsonb_build_object('type',entry->>'type','text',entry->>'text'));
  end loop;
+ px:=rooted_release.design_integer(w->'panel'->'x',0,100);
+ py:=rooted_release.design_integer(w->'panel'->'y',0,100);
+ box:=jsonb_strip_nulls(jsonb_build_object(
+ 'width',rooted_release.design_integer(w->'boxShape'->'width',30,100),
+ 'ratio',rooted_release.design_integer(w->'boxShape'->'ratio',50,250)));
+ writing:=jsonb_strip_nulls(jsonb_build_object(
+ 'panel',case when px is not null and py is not null then jsonb_build_object('x',px,'y',py) end,
+ 'boxShape',nullif(box,'{}'::jsonb),
+ 'title',case when w->>'title' ~ '^#[0-9a-fA-F]{6}$' then lower(w->>'title') end,
+ 'body',case when w->>'body' ~ '^#[0-9a-fA-F]{6}$' then lower(w->>'body') end,
+ 'opacity',rooted_release.design_integer(w->'opacity',0,100),
+ 'border',case when w->>'border' in ('none','line') then w->>'border' end,
+ 'titleAlign',case when w->>'titleAlign' in ('left','center','right') then w->>'titleAlign' end,
+ 'bodyAlign',case when w->>'bodyAlign' in ('left','center','right') then w->>'bodyAlign' end));
  return jsonb_strip_nulls(jsonb_build_object('blocks',clean,
+ 'glass',case when l->'glass'='true'::jsonb then true end,
+ 'writing',nullif(writing,'{}'::jsonb),
  'template',case when l->>'template' in ('reflection','scripture','story','studio','blank') then l->>'template' end,
- 'templateCover',l->'templateCover'='true'::jsonb,
+ 'templateCover',case when l->>'template' in ('reflection','scripture','story','studio') then l->'templateCover' is distinct from 'false'::jsonb when l->>'template'='blank' then false end,
  'templateRatio',case when l->>'templateRatio' in ('wide','square','portrait','editorial') then l->>'templateRatio' end,
  'theme',case when l->>'theme' in ('paper','night') then l->>'theme' end,
- 'font',case when l->>'font' in ('classic','modern','editorial') then l->>'font' end,
- 'color',case when l->>'color' in ('navy','gold','green','plum') then l->>'color' end));
+ 'font',case when l->>'font' in ('classic','modern','editorial') then l->>'font' else 'classic' end,
+ 'color',case when l->>'color' in ('navy','gold','green','plum') then l->>'color' else 'navy' end));
 end;$f$;
 revoke all on function rooted_release.clean_design(jsonb) from public,anon,authenticated;
 
