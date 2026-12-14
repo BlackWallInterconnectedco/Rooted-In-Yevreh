@@ -13,6 +13,7 @@
 .story-placement{border:1px solid var(--line);padding:12px;border-radius:10px;margin:12px 0}.story-slot{border-top:1px dashed var(--line);padding:8px 0}.story-slot small{color:var(--gold)}.story-slot p{margin:2px 0 5px;color:var(--muted)}.story-media-item{padding:10px;margin:6px 0;background:#152b52;border-radius:8px;cursor:grab}.story-media-item small{display:block}.story-media-item label{display:inline-grid;min-width:110px;margin:4px 10px 4px 0}.story-media-item select{cursor:pointer}
 </style></head><body><p style="text-align:center;padding:8px;background:#292337;color:#fff;margin:0">Account test preview · No live visitor data</p><div class="shell"><aside class="rail"><div class="brand"><img src="/gold_tree_and_rooted_in_yevreh_logo.webp" alt="Rooted in Yevreh"><p>He Will Create</p></div><div class="eyebrow">Creator Studio</div><nav class="nav" id="nav" aria-label="Studio navigation" hidden></nav><footer>Secure sign-in is required.<br><a href="/">Return to preview home</a></footer></aside><main class="main"><header class="top"><div class="eyebrow">Rooted in Yevreh / Administration</div><div class="preview" id="mode">Signed out · secure sign-in required</div><button class="secondary" id="access">Secure sign in</button><a href="/" target="_blank" rel="noopener noreferrer">View website ↗</a></header><section id="view" aria-label="Dashboard content"></section><p role="status" id="notice"></p></main></div>
 <script type="module">
+import {newsletterExample,newsletterPreview} from '/assets/newsletter-preview.mjs';
 import {editorialTimeZone,reviewSchedule,scheduleLabel} from '/assets/editorial-schedule.mjs';
 import {captureBlogVideoStill,normalizeBlogLayout,blogWritingColors,renderBlogPost,bindBlogMotion,clearBlogMotion,bindBlogGlassMotion,renderBlogGlassBackdrop,BLOG_TEMPLATES,blogTemplate,blogTemplateDefaults,storyParagraphs,storyPositionAt} from "/assets/blog-layout.mjs";
 const tabs=['Overview','Meetings','Messages','Subscribers','Creator Studio','Publishing','Communications','Settings'];
@@ -99,18 +100,20 @@ async function publications(){
  };
 }
 async function communications(){
- const run=generation;
- view.innerHTML='<h1>Communications</h1><section class="panel"><h2>Newsletter review</h2><p>Preview an email from an article without sending it. Subscriber delivery is off until opt-in, unsubscribe, and sender checks pass.</p><label>Test post<select id="newsletterPost"></select></label><p id="newsletterSubject" class="note"></p><div id="newsletterPreview" aria-live="polite"></div></section><section class="panel"><h2>Social sharing</h2><p>Prepare a caption and download a cover from a test post. Links to the protected test blog are not shared.</p>'+button('Open Creator Studio','Creator Studio')+'</section>';
- const field=view.querySelector('#newsletterPost'),subject=view.querySelector('#newsletterSubject'),preview=view.querySelector('#newsletterPreview');
- field.disabled=true;
+ const run=generation,isClient=studioScope==='client';
+ view.innerHTML='<h1>Communications</h1><section class="panel"><h2>Newsletter preview</h2><p>Preview an email without publishing or sending. Subscriber delivery is off. Only built-in artwork can appear in this preview; there is no article link yet.</p><label>Preview source<select id="newsletterPost"></select></label><p id="newsletterSubject" class="note"></p><div id="newsletterPreview" aria-live="polite"></div><details><summary>Plain-text version</summary><pre id="newsletterText" style="white-space:pre-wrap"></pre></details><p id="newsletterSourceStatus" role="status"></p></section><section class="panel"><h2>Social sharing</h2><p>Prepare a caption and download a cover in Creator Studio. Private article links are not shared.</p>'+button('Open Creator Studio','Creator Studio')+'</section>';
+ const field=view.querySelector('#newsletterPost'),subject=view.querySelector('#newsletterSubject'),preview=view.querySelector('#newsletterPreview'),plain=view.querySelector('#newsletterText'),status=view.querySelector('#newsletterSourceStatus');
+ const sources=[{label:'Sample article (not published)',post:newsletterExample}];
+ field.onchange=()=>{const post=sources[Number(field.value)]?.post;if(!post)return;const output=newsletterPreview(post);subject.textContent='Subject: '+output.subject;preview.innerHTML=output.html;plain.textContent=output.text;};
+ const choices=(selected=0)=>{field.innerHTML=sources.map(({label},i)=>'<option value="'+i+'">'+esc(label)+'</option>').join('');field.value=String(selected);field.onchange();};
+ choices();
  try{
-  const {rows}=await api({tab:studioScope==='client'?'site_publications':'preview_blog'});if(run!==generation)return;
-  const posts=rows.filter(row=>Date.parse(row.published_at)<=Date.now());
-  if(!posts.length){subject.textContent='Publish a test article first to preview its newsletter.';return;}
-  field.innerHTML=posts.map((p,i)=>'<option value="'+i+'">'+esc(p.title)+'</option>').join('');
-  field.onchange=()=>{const post=posts[Number(field.value)];if(!post)return;subject.textContent='Subject: '+post.title;preview.innerHTML=renderBlogPost(post,{email:true,href:location.origin+'/blog/#'+encodeURIComponent(post.id)});};
-  field.disabled=false;field.value='0';field.onchange();
- }catch(err){if(run===generation)subject.textContent=err.message;}
+  const {rows}=await api(isClient?{tab:'drafts',kind:'blog'}:{tab:'preview_blog'});if(run!==generation)return;
+  for(const row of rows)if(isClient||Date.parse(row.published_at)<=Date.now())
+   sources.push({label:(isClient?'Private draft: ':'Test post: ')+row.title,post:row});
+  choices(Number(field.value));
+  if(sources.length===1)status.textContent=isClient?'Save an article as a draft to preview your own text here.':'No published test posts. You can still use the sample.';
+ }catch{if(run===generation)status.textContent='Saved articles could not be loaded. You can still use the sample.';}
 }
 function render(){if(!live)return;if(draftTabs.has(active))persistentEditor();else if(active==='Overview'||visitorTabs.has(active))liveView();else if(active==='Communications')communications();else if(active==='Publishing'&&publicBlogAvailable)publications();else settings();}
 const mode=document.querySelector('#mode'),access=document.querySelector('#access');

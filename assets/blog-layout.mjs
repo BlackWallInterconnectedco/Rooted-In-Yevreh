@@ -121,7 +121,7 @@ export function captureBlogVideoStill(localURL,doc=globalThis.document,timeout=3
   movie.src=localURL;movie.load();
  });
 }
-function renderHero(post,data,{email,href}){
+function renderHero(post,data,{email,href,newsletter}){
  const template=blogTemplate(data.template);
  const starter=(!data.hero&&data.templateCover&&template?.art)?template:null;
  const h=data.hero??(starter?{ratio:data.templateRatio||'wide',align:'center',fit:'cover',frame:starter.frame,kicker:starter.kicker,shade:'strong',credit:''}:null);
@@ -131,9 +131,9 @@ function renderHero(post,data,{email,href}){
  const pic=video?posterBlock(data,h):b;
  const pos=HERO_ALIGN[h.align],aspect=HERO_RATIOS[h.ratio],frame=HERO_FRAMES[h.frame];
  if(email){
-  const source=mediaSource(pic);
+  const source=newsletter?(starter?'https://rootedinyevreh.com'+starter.art:null):mediaSource(pic);
   return (source?'<img src="'+escBlog(source)+'" alt="'+escBlog(pic.alt||'')+'" width="560" style="width:100%;max-width:560px;display:block;height:auto">':'')+
-   (video?'<p><a href="'+escBlog(blogURL(href)||mediaSource(b))+'">See the video cover on the test blog</a></p>':'');
+   (video&&!newsletter?'<p><a href="'+escBlog(blogURL(href)||mediaSource(b))+'">See the video cover on the test blog</a></p>':'');
  }
  const crop='position:absolute;inset:0;width:100%;height:100%;object-fit:'+h.fit+';object-position:'+pos;
  const backdrop=pic?'<img src="'+escBlog(mediaSource(pic))+'" alt="'+escBlog(pic.alt||'')+'" style="'+crop+'" referrerpolicy="no-referrer">':'';
@@ -227,7 +227,7 @@ function renderBlogSocial(post,data){
    '<a class="action" href="'+escBlog(url)+'" target="_blank" rel="noopener noreferrer">Open '+escBlog(name)+'</a></div></section>').join('')+
   '<p role="status" data-social-status></p></div>';
 }
-export function renderBlogPost(post,{email=false,href=null,thumbnail=false,immersive=false,priority=false,social=false}={}){
+export function renderBlogPost(post,{email=false,href=null,thumbnail=false,immersive=false,priority=false,social=false,newsletter=false}={}){
  const data=normalizeBlogLayout(post.blog_layout)??normalizeBlogLayout(null);
  if(social&&!email)return renderBlogSocial(post,data);
  if(thumbnail&&!email)return renderBlogCard(post,data);
@@ -260,7 +260,7 @@ export function renderBlogPost(post,{email=false,href=null,thumbnail=false,immer
  }
  const storyBody=slots[0].join('')+paragraphs.map((p,i)=>(alignBody?'<p style="'+alignBody+'">':'<p>')+nl(p)+'</p>'+slots[i+1].join('')).join('')+trailing.join('');
  const title='<h1 style="color:'+ink.title+(writing.titleAlign?';text-align:'+writing.titleAlign:'')+';line-height:1.15;margin:8px 0 16px">'+nl(post.title)+'</h1>';
- const hero=renderHero(post,data,{email,href});
+ const hero=renderHero(post,data,{email,href,newsletter});
  const story='<div style="font-family:'+font+';'+text+'">'+hero+((email||!hero)?title:'')+storyBody+'</div>';
  if(!email&&(data.glass||immersive)&&hero){
   const cover=data.blocks[data.hero?.index],poster=posterBlock(data,data.hero);
@@ -288,7 +288,7 @@ export function renderBlogPost(post,{email=false,href=null,thumbnail=false,immer
   }
  }
  if(!email)return '<article style="background:'+surface+';padding:clamp(14px,4vw,32px);border-radius:12px;overflow-wrap:anywhere'+(writing.border==='line'?';border:1px solid #b7924e':writing.border==='none'?';border:0':'')+'">'+story+'</article>';
- const url=blogURL(href);
+ const url=newsletter?null:blogURL(href);
  const banner='<p style="font-family:Arial,sans-serif;color:#755119;font-weight:bold;letter-spacing:1px">ROOTED IN YEVREH · HE WILL CREATE</p>';
- return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5ead7"><tr><td align="center"><table role="presentation" width="100%" cellpadding="24" cellspacing="0" style="max-width:620px;background:#fff9ed"><tr><td>'+banner+story+(url?'<p><a style="color:'+accent+'" href="'+escBlog(url)+'">Read on the website</a></p>':'')+'<p style="color:#514d4b;font:13px Arial,sans-serif">Test email preview only. No subscribers have been contacted.</p></td></tr></table></td></tr></table>';
+ return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5ead7"><tr><td align="center"><table role="presentation" width="100%" cellpadding="24" cellspacing="0" style="max-width:620px;background:#fff9ed"><tr><td>'+banner+story+(url?'<p><a style="color:'+accent+'" href="'+escBlog(url)+'">Read on the website</a></p>':'')+'<p style="color:#514d4b;font:13px Arial,sans-serif">Email preview only. No subscribers have been contacted.</p></td></tr></table></td></tr></table>';
 }
