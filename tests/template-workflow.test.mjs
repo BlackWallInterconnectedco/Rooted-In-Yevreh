@@ -6,16 +6,16 @@ test('Rooted templates round-trip as finished layouts and support a blank design
 test('custom uploaded cover overrides starter art and newsletter still uses no background video',()=>{const b=blogTemplateDefaults('reflection');b.blocks=[{type:'video',url:'https://example.test/cover.mp4'}];b.hero={index:0,ratio:'wide',kicker:'Original'};const p={title:'Test',body:'Copy',blog_layout:b};const article=renderBlogPost(p);assert.match(article,/data-blog-motion/);assert.doesNotMatch(article,/faith_in_the_everyday/);assert.doesNotMatch(renderBlogPost(p,{email:true}),/<video/);});
 function harness(posts=[]){
  const els=new Map(),requests=[];
- const Q=k=>{if(!els.has(k))els.set(k,{id:k.replace(/^#/,''),hidden:false,disabled:false,files:[],value:'',textContent:'',innerHTML:'',dataset:{},querySelector:Q,querySelectorAll:()=>[],addEventListener(n,fn){this["on"+n]=fn;},replaceChildren(){this.innerHTML='';},setAttribute(){},focus(){},reset(){}});return els.get(k)};
+ const Q=k=>{if(!els.has(k))els.set(k,{id:k.replace(/^#/,''),hidden:false,disabled:false,files:[],value:'',textContent:'',innerHTML:'',dataset:{},querySelector:Q,querySelectorAll:()=>[],addEventListener(n,fn){this["on"+n]=fn;},replaceChildren(){this.innerHTML='';},setAttribute(){},focus(){},click(){this.onclick?.()},reset(){}});return els.get(k)};
  const doc={querySelector:Q,getElementById:id=>Q('#'+id)};
  class WebForm{constructor(){} append(){} *[Symbol.iterator](){yield ['title',Q('[name=title]').value];yield ['body',Q('[name=body]').value];}}
- const api=async(q,b)=>{requests.push(b??q);if(b?.action==='save_draft')return {draft:{id:'draft-1',revision:1}};if(b?.action==='update_blog')return {id:'draft-1',revision:2};if(b?.action==='publish_blog')return {id:'draft-1',revision:3};return {rows:q?.tab==='preview_blog'?posts:[]}};
- const exec=new Function('document','api','FormData','renderBlogPost','clearBlogMotion','bindBlogMotion','location','view','esc','normalizeBlogLayout','blogWritingColors','BLOG_TEMPLATES','blogTemplate','blogTemplateDefaults','window','storyParagraphs','storyPositionAt','renderBlogGlassBackdrop','bindBlogGlassMotion','getComputedStyle',`let active='Blog',role='owner',generation=0;${script};return persistentEditor();`);
+ const api=async(q,b)=>{requests.push(b??q);if(b?.action==='save_draft')return {draft:{id:'draft-1',revision:1}};if(['update_blog','update_post'].includes(b?.action))return {id:'draft-1',revision:2};if(b?.action==='publish_blog')return {id:'draft-1',revision:3};return {rows:q?.tab==='preview_blog'?posts.map(d=>({published_at:'2026-01-01T00:00:00.000Z',...d})):[]}};
+ const exec=new Function('document','api','FormData','renderBlogPost','clearBlogMotion','bindBlogMotion','location','view','esc','normalizeBlogLayout','blogWritingColors','BLOG_TEMPLATES','blogTemplate','blogTemplateDefaults','window','storyParagraphs','storyPositionAt','renderBlogGlassBackdrop','bindBlogGlassMotion','getComputedStyle',`let active='Creator Studio',role='owner',generation=0;const button=(label,tab)=>'<button>'+label+'</button>';${script};return persistentEditor();`);
  const run=exec(doc,api,WebForm,renderBlogPost,()=>{},()=>{},{origin:'https://preview.example.com'},Q('#view'),String,normalizeBlogLayout,blogWritingColors,BLOG_TEMPLATES,blogTemplate,blogTemplateDefaults,{confirm:()=>true},storyParagraphs,storyPositionAt,renderBlogGlassBackdrop,bindBlogGlassMotion,()=>({paddingLeft:"24",paddingRight:"24"}));
  return {Q,run,requests};
 }
 test('template gallery opens first, then preset canvas, preview, and back preserve text',async()=>{const t=harness();await t.run;assert.equal(t.Q('#blogCompose').hidden,true);assert.equal(t.Q('#templateGallery').hidden,false);assert.match(t.Q('#templateCards').innerHTML,/Sunday Reflection/);t.Q('#templateCards').onclick({target:{closest:()=>({dataset:{blogTemplate:'reflection'}})}});assert.equal(t.Q('#blogCompose').hidden,false);assert.match(t.Q('#canvasBackground').innerHTML,/faith_in_the_everyday/);t.Q('[name=title]').value='Existing words';t.Q('[name=body]').value='Keep this';t.Q('#showSite').onclick();assert.equal(t.Q('#blogReview').hidden,false);assert.match(t.Q('#articlePreview').innerHTML,/Existing words/);t.Q('#backToWriting').onclick();assert.equal(t.Q('[name=body]').value,'Keep this');assert.equal(t.Q('#blogCompose').hidden,false);});
-test('save retains the selected preset and live copy; preview publish first saves the selected design',async()=>{const t=harness();await t.run;t.Q('#templateCards').onclick({target:{closest:()=>({dataset:{blogTemplate:'scripture'}})}});t.Q('[name=title]').value='Keep the title';t.Q('[name=body]').value='Keep the copy';await t.Q('#savedDraft').onsubmit({preventDefault(){}});assert.equal(t.Q('[name=title]').value,'Keep the title');assert.equal(t.requests.find(x=>x.action==='save_draft').blog_layout.template,'scripture');t.Q('#showSite').onclick();await t.Q('#publishFromReview').onclick();assert.equal(t.requests.find(x=>x.action==='publish_blog').revision,2);assert.equal(t.Q('#blogPublishedPane').hidden,false);});
+test('save retains the selected preset and live copy; preview publish first saves the selected design',async()=>{const t=harness();await t.run;t.Q('#templateCards').onclick({target:{closest:()=>({dataset:{blogTemplate:'scripture'}})}});t.Q('[name=title]').value='Keep the title';t.Q('[name=body]').value='Keep the copy';await t.Q('#savedDraft').onsubmit({preventDefault(){}});assert.equal(t.Q('[name=title]').value,'Keep the title');assert.equal(t.requests.find(x=>x.action==='save_draft').blog_layout.template,'scripture');t.Q('#showSite').onclick();await t.Q('#publishFromReview').onclick();assert.equal(t.requests.find(x=>x.action==='publish_blog').revision,1);assert.equal(t.requests.find(x=>x.action==='publish_blog').body,'Keep the copy');assert.equal(t.Q('#blogPublishedPane').hidden,false);});
 test('a single sharp backdrop spans the post and glass only covers title and story',()=>{
  const layout={...blogTemplateDefaults('reflection'),glass:true,blocks:[{type:'video',url:'https://example.test/cover.mp4'},{type:'photo',url:'https://example.test/still.png',alt:'Cover still'}],hero:{index:0,poster:1,ratio:'portrait'}};
  const normalized=normalizeBlogLayout(layout);assert.equal(normalizeBlogLayout(normalized).glass,true);assert.equal(normalized.hero.ratio,'portrait');
@@ -193,4 +193,37 @@ test('social preparation gives four editable captions and never exports protecte
  const t=harness([post]);await t.run;t.Q('#goTestPosts').onclick();assert.match(t.Q('#testSocialKit').innerHTML,/Rooted &amp; growing/);
  t.Q('#templateCards').onclick({target:{closest:()=>({dataset:{blogTemplate:'reflection'}})}});t.Q('[name=title]').value='A draft';t.Q('[name=body]').value='Copy only';t.Q('#showSite').onclick();assert.match(t.Q('#draftSocialKit').innerHTML,/A draft/);
  t.Q('#switchPreview').onclick();assert.equal(t.Q('#draftSocialBox').hidden,true);
+});
+
+test('test posts expose edit/remove, while scheduled posts appear under Drafts and can be canceled',async()=>{
+ const posted={id:'6b1a59e0-1122-43f0-819f-9303b0071122',title:'Posted',body:'Before',revision:3};
+ const due=new Date(Date.now()+86400000).toISOString();
+ const scheduled={...posted,id:'6b1a59e0-1122-43f0-819f-9303b0071123',title:'Scheduled',published_at:due};
+ const t=harness([posted,scheduled]);await t.run;
+ assert.match(t.Q('#testPosts').innerHTML,/data-draft-action="edit".*data-draft-action="remove"/);
+ assert.doesNotMatch(t.Q('#testPosts').innerHTML,/9303b0071123/);
+ assert.match(t.Q('#scheduledList').innerHTML,/Scheduled.*data-draft-action="unschedule"/);
+ const hit=(id,draftAction)=>({target:{closest:()=>({dataset:{id,draftAction}})}});
+ await t.Q('#testPosts').onclick(hit(posted.id,'edit'));
+ t.Q('[name=body]').value='After';
+ await t.Q('#savedDraft').onsubmit({preventDefault(){}});
+ assert.equal(t.Q('#blogReview').hidden,false);
+ assert.equal(t.Q('#scheduleControls').hidden,true);
+ assert.ok(!t.requests.some(r=>r.action==='update_post'));
+ await t.Q('#publishFromReview').onclick();
+ assert.ok(t.requests.some(r=>r.action==='update_post'&&r.body==='After'&&r.revision===3));
+ await t.Q('#testPosts').onclick(hit(posted.id,'remove'));
+ assert.ok(t.requests.some(r=>r.action==='remove_post'&&r.id===posted.id));
+ await t.Q('#scheduledList').onclick(hit(scheduled.id,'unschedule'));
+ assert.ok(t.requests.some(r=>r.action==='cancel_schedule'&&r.id===scheduled.id));
+});
+test('Video and Quote start inside the same Creator Studio canvas',async()=>{
+ const t=harness();await t.run;t.Q('#createQuote').onclick();assert.equal(t.Q('#blogCompose').hidden,false);
+ assert.equal(t.Q('#draftFormHeading').textContent,'Create a quote post');
+ t.Q('#createVideo').onclick();assert.equal(t.Q('#draftFormHeading').textContent,'Create a video post');
+ assert.match(t.Q('#canvasBackground').innerHTML,/behind_the_mic/);
+});
+test('reader offers direct links to Studio and Dashboard',()=>{
+ const reader=readFileSync(new URL('../blog/index.html',import.meta.url),'utf8');
+ assert.match(reader,/href="\/admin\/\?view=studio">Creator Studio/);assert.match(reader,/href="\/admin\/">Dashboard/);
 });

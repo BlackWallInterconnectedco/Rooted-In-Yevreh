@@ -37,7 +37,7 @@ function allowed(user,cfg){return !!(user&&cfg.ids.includes(user.id)&&user.email
 function tokenFrom(req){const cookies=(req.headers.cookie||'').split(';').map(s=>s.trim()).filter(s=>s.startsWith(COOKIE+'='));if(cookies.length!==1)return null;const token=cookies[0].slice(COOKIE.length+1);return token.length<3800&&jwt.test(token)?token:null;}
 function sameOrigin(req){return typeof req.headers.host==='string'&&req.headers.origin==='https://'+req.headers.host&&(!req.headers['sec-fetch-site']||req.headers['sec-fetch-site']==='same-origin');}
 function jsonBody(req){try{const b=typeof req.body==='string'?JSON.parse(req.body):req.body;return b&&typeof b==='object'&&!Array.isArray(b)&&Buffer.byteLength(JSON.stringify(b))<=52000?b:null;}catch{return null;}}
-export function createHandler({env=process.env,request=fetch}={}){
+export function createHandler({env=process.env,request=fetch,now=Date.now}={}){
  return async function handler(req,res){
   res.setHeader('Cache-Control','private, no-store, max-age=0');
   res.setHeader('X-Content-Type-Options','nosniff');
@@ -76,19 +76,34 @@ export function createHandler({env=process.env,request=fetch}={}){
      if(url.origin!==cfg.project||url.pathname!=='/storage/v1'+path||!url.searchParams.has('token'))return reply(503,{ok:false,error:'Upload address unavailable.'});
      return reply(200,{ok:true,asset,url:url.href});
     }
-    if(['update_blog','remove_blog','publish_blog'].includes(b.action)){
+    if(['update_blog','remove_blog','publish_blog','update_post','remove_post','schedule_blog','cancel_schedule'].includes(b.action)){
      if(!cfg.isolated)return reply(404,{ok:false,error:'Blog workflow is unavailable here.'});
      const token=tokenFrom(req),user=await authorized(token);if(!user)return reply(401,{ok:false,error:'Sign in required.'});
-     if(b.action==='publish_blog'&&user.app_metadata.rooted_admin_role!=='owner')return reply(403,{ok:false,error:'Owner access required to publish.'});
+     if(!['update_blog','remove_blog'].includes(b.action)&&user.app_metadata.rooted_admin_role!=='owner')return reply(403,{ok:false,error:'Owner access required to publish.'});
      if(typeof b.id!=='string'||!UUID.test(b.id)||!Number.isSafeInteger(b.revision)||b.revision<1||b.revision>=2147483647)return reply(400,{ok:false,error:'Invalid draft reference.'});
      let changes={revision:b.revision+1};
-     if(b.action==='update_blog'){
+     const clock=now(),stamp=new Date(clock).toISOString();
+     const existingPost=['update_post','remove_post','cancel_schedule'].includes(b.action)||b.existingPost===true&&['publish_blog','schedule_blog'].includes(b.action);
+     const state=(b.action==='cancel_schedule'||b.action==='schedule_blog'&&existingPost)?'gt.'+encodeURIComponent(stamp):existingPost?'not.is.null':'is.null';
+     if(b.action==='update_blog'||b.action==='update_post'){
       const input=draftInput({kind:'blog',title:b.title,body:b.body}), layout=normalizeBlogLayout(b.blog_layout);
       if(!input||!layout||!ownBlogAssets(layout,user)) return reply(400,{ok:false,error:'Check the title, content, and media links.'});
       changes={...changes,title:input.title,body:input.body,...(b.blog_layout!==undefined?{blog_layout:layout}:{})};
-     }else if(b.action==='remove_blog')changes.archived_at=new Date().toISOString();
-     else changes.published_at=new Date().toISOString();
-     const path='/rest/v1/studio_drafts?id=eq.'+b.id+'&author_id=eq.'+user.id+'&kind=eq.blog&revision=eq.'+b.revision+'&archived_at=is.null&published_at=is.null';
+     }else if(b.action==='remove_blog'||b.action==='remove_post'){
+      changes.archived_at=stamp;
+      if(existingPost)changes.published_at=null;
+     }else if(b.action==='cancel_schedule')changes.published_at=null;
+     else if(b.action==='schedule_blog'){
+      const date=typeof b.publishAt==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(b.publishAt)?Date.parse(b.publishAt):NaN;
+      if(!Number.isFinite(date)||new Date(date).toISOString()!==b.publishAt||date<=clock||date>clock+366*86400000)return reply(400,{ok:false,error:'Choose a future date within the next year.'});
+      changes.published_at=b.publishAt;
+     }else changes.published_at=stamp;
+     if(['publish_blog','schedule_blog'].includes(b.action)&&b.title!==undefined){
+      const input=draftInput({kind:'blog',title:b.title,body:b.body}),layout=normalizeBlogLayout(b.blog_layout);
+      if(!input||!layout||!ownBlogAssets(layout,user))return reply(400,{ok:false,error:'Check the title, content, and media links.'});
+      changes={...changes,title:input.title,body:input.body,blog_layout:layout};
+     }
+     const path='/rest/v1/studio_drafts?id=eq.'+b.id+'&author_id=eq.'+user.id+'&kind=eq.blog&revision=eq.'+b.revision+'&archived_at=is.null&published_at='+state;
      const r=await call(path,{method:'PATCH',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',Prefer:'return=representation'},body:JSON.stringify(changes)});
      if(!r.ok)return reply(503,{ok:false,error:'The draft change could not be saved. Try again.'});
      const rows=await r.json();
@@ -149,7 +164,7 @@ export function createHandler({env=process.env,request=fetch}={}){
     if(!r.ok)return reply(r.status===429?429:401,{ok:false,error:'Unable to sign in.'});
     const auth=await r.json(),token=auth.access_token;
     if(typeof token!=='string'||token.length>=3800||!jwt.test(token)||!await authorized(token)||!Number.isFinite(auth.expires_in)||auth.expires_in<1)return reply(403,{ok:false,error:'Unable to sign in.'});
-    res.setHeader('Set-Cookie',cookie(token,Math.min(900,Math.floor(auth.expires_in))));
+    res.setHeader('Set-Cookie',cookie(token,Math.min(cfg.isolated?3600:900,Math.floor(auth.expires_in))));
     return reply(200,{ok:true});
    }
    if(req.method!=='GET'){res.setHeader('Allow','GET, POST');return reply(405,{ok:false});}
@@ -172,14 +187,14 @@ export function createHandler({env=process.env,request=fetch}={}){
    }
    if(tab==='published_preview_site'){
     if(!cfg.isolated)return reply(404,{ok:false});
-    const r=await call('/rest/v1/studio_blog_preview_posts?select=id,title,body,blog_layout,published_at&order=published_at.desc,id.desc&limit=50',{headers:{Authorization:'Bearer '+token}});
+    const r=await call('/rest/v1/studio_blog_preview_posts?select=id,title,body,blog_layout,published_at&published_at=lte.'+encodeURIComponent(new Date(now()).toISOString())+'&order=published_at.desc,id.desc&limit=50',{headers:{Authorization:'Bearer '+token}});
     if(!r.ok)return reply(503,{ok:false,error:'Preview blog unavailable.'});
     const rows=await r.json();
     return Array.isArray(rows)?reply(200,{ok:true,rows}):reply(503,{ok:false});
    }
    if(tab==='preview_blog'){
     if(!cfg.isolated)return reply(404,{ok:false});
-    const r=await call('/rest/v1/studio_drafts?select=id,title,body,blog_layout,published_at&kind=eq.blog&published_at=not.is.null&archived_at=is.null&author_id=eq.'+user.id+'&order=published_at.desc,id.desc&limit=50',{headers:{Authorization:'Bearer '+token}});
+    const r=await call('/rest/v1/studio_drafts?select=id,title,body,revision,blog_layout,published_at&kind=eq.blog&published_at=not.is.null&archived_at=is.null&author_id=eq.'+user.id+'&order=published_at.desc,id.desc&limit=50',{headers:{Authorization:'Bearer '+token}});
     if(!r.ok)return reply(503,{ok:false,error:'Test posts unavailable.'});
     const rows=await r.json();return Array.isArray(rows)?reply(200,{ok:true,rows}):reply(503,{ok:false});
    }

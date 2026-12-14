@@ -14,16 +14,18 @@
 </style></head><body><p style="text-align:center;padding:8px;background:#292337;color:#fff;margin:0">Account test preview · No live visitor data</p><div class="shell"><aside class="rail"><div class="brand"><img src="/gold_tree_and_rooted_in_yevreh_logo.webp" alt="Rooted in Yevreh"><p>He Will Create</p></div><div class="eyebrow">Creator Studio</div><nav class="nav" id="nav" aria-label="Studio navigation" hidden></nav><footer>Secure sign-in is required.<br><a href="/">Return to preview home</a></footer></aside><main class="main"><header class="top"><div class="eyebrow">Rooted in Yevreh / Administration</div><div class="preview" id="mode">Signed out · secure sign-in required</div><button class="secondary" id="access">Secure sign in</button><a href="/" target="_blank" rel="noopener noreferrer">View website ↗</a></header><section id="view" aria-label="Dashboard content"></section><p role="status" id="notice"></p></main></div>
 <script type="module">
 import {captureBlogVideoStill,normalizeBlogLayout,blogWritingColors,renderBlogPost,bindBlogMotion,clearBlogMotion,bindBlogGlassMotion,renderBlogGlassBackdrop,BLOG_TEMPLATES,blogTemplate,blogTemplateDefaults,storyParagraphs,storyPositionAt} from "/assets/blog-layout.mjs";
-const tabs=['Overview','Meetings','Messages','Subscribers','Blog','Videos','Podcast','Website profile','Settings'];
+const tabs=['Overview','Meetings','Messages','Subscribers','Creator Studio','Settings'];
+const creatorTabs=new Set(['Creator Studio','Videos','Podcast','Website profile']);
 const visitorTabs=new Set(['Meetings','Messages','Subscribers']);
-const draftTabs=new Set(['Blog','Videos','Podcast','Website profile']);
+const draftTabs=creatorTabs;
 let active='Overview',live=false,role=null,generation=0,sessionEpoch=0,logoutUnconfirmed=false;const nav=document.querySelector('#nav'),view=document.querySelector('#view'),notice=document.querySelector('#notice');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const button=(label,tab)=>'<button class="secondary" data-go="'+esc(tab)+'">'+esc(label)+'</button>';
 function open(tab){
- if(!live||!tabs.includes(tab)||(role!=='owner'&&visitorTabs.has(tab)))return;
+ if(tab==='Blog')tab='Creator Studio';
+ if(!live||(!tabs.includes(tab)&&!creatorTabs.has(tab))||(role!=='owner'&&visitorTabs.has(tab)))return;
  generation++;active=tab;notice.textContent='';nav.hidden=false;
- nav.innerHTML=tabs.filter(t=>role==='owner'||!visitorTabs.has(t)).map(t=>'<button data-go="'+t+'" '+(t===tab?'aria-current="page"':'')+'>'+t+'</button>').join('');render();
+ nav.innerHTML=tabs.filter(t=>role==='owner'||!visitorTabs.has(t)).map(t=>'<button data-go="'+t+'" '+(t===tab||t==='Creator Studio'&&creatorTabs.has(tab)?'aria-current="page"':'')+'>'+t+'</button>').join('');render();
 }
 function settings(){view.innerHTML='<h1>Settings & access</h1><section class="panel"><h2>Integration readiness</h2><div class="item"><div><strong>Existing website forms</strong><p class="muted">Production code contains contact, appointment and subscriber persistence.</p></div><span class="tag">Existing code</span></div><div class="item"><div><strong>Owner and team sign-in</strong><p class="muted">Server-verified identity, authorization and least-privilege roles required before real records are accessible.</p></div><span class="tag">Pending</span></div><div class="item"><div><strong>Database read access</strong><p class="muted">No production records loaded. Read-only endpoints and permission tests required.</p></div><span class="tag">Pending</span></div><div class="item"><div><strong>Publishing and communications</strong><p class="muted">Draft review, audit trail and explicit confirmation before any live action.</p></div><span class="tag">Pending</span></div></section>';}
 function render(){if(!live)return;if(draftTabs.has(active))persistentEditor();else if(active==='Overview'||visitorTabs.has(active))liveView();else settings();}
@@ -33,7 +35,7 @@ function setLive(value,userRole=null){
  sessionEpoch++;generation++;live=value&&['owner','support'].includes(userRole);role=live?userRole:null;active='Overview';
  mode.textContent=live?'Authenticated · private drafts':'Signed out · secure sign-in required';
  access.textContent=live?'Sign out':'Secure sign in';
- if(live){open('Overview');return;} nav.hidden=true;nav.replaceChildren();loginView();
+ if(live){open(new URLSearchParams(location.search).get('view')==='studio'?'Creator Studio':'Overview');return;} nav.hidden=true;nav.replaceChildren();loginView();
 }
 function loginView(){
  const current=++generation;notice.textContent='';
@@ -81,12 +83,12 @@ access.addEventListener('click',async()=>{
  finally{access.disabled=false;}
 });
 const overviewHero=()=>'<section class="hero" aria-labelledby="studioWelcome"><div><div class="eyebrow">Your creative sanctuary</div><h1 id="studioWelcome">Welcome to your studio.</h1><p>Faith. Creativity. Conversation. Community.</p></div></section>';
-async function liveView(offset=0){if(!live)return;const tab=active,run=++generation;view.innerHTML='<h1>'+esc(tab)+'</h1><p class="muted">Loading authorized records…</p>';try{if(tab==='Overview'&&role==='support'){view.innerHTML=overviewHero()+'<section class="panel"><h2>Private content workspace</h2><p>Visitor records are restricted to the owner.</p><div class="stack">'+button('Blog drafts','Blog')+button('Video drafts','Videos')+button('Podcast drafts','Podcast')+button('Profile drafts','Website profile')+'</div></section>';return;}if(tab==='Overview'){const results=await Promise.all(['Meetings','Messages','Subscribers'].map(t=>api({tab:t,offset:0})));if(run!==generation)return;view.innerHTML=overviewHero()+'<p class="muted">Live read-only website activity.</p><div class="stats">'+['Meetings','Messages','Subscribers'].map((t,i)=>'<article class="tile">'+t+'<strong>'+esc(results[i].total??'—')+'</strong>'+button('View records',t)+'</article>').join('')+'</div><section class="panel"><h2>Creative tools</h2><div class="stack">'+button('Blog drafts','Blog')+button('Video drafts','Videos')+button('Podcast drafts','Podcast')+'</div></section>';return;}const data=await api({tab,offset});if(run!==generation)return;const cols=tab==='Meetings'?['name','email','purpose','requested_date','requested_time','timezone','status']:tab==='Messages'?['name','email','message','status','created_at']:['email','status','consent_at'];view.innerHTML='<h1>'+esc(tab)+'</h1><p class="muted">Live records · read only</p><section class="panel"><div class="table-wrap"><table><thead><tr>'+cols.map(c=>'<th>'+esc(c.replaceAll('_',' '))+'</th>').join('')+'</tr></thead><tbody>'+data.rows.map(row=>'<tr>'+cols.map(c=>'<td>'+esc(row[c]??'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+(data.rows.length?'':'<p class="empty">No records found.</p>')+'<div class="toolbar"><button class="secondary" id="prev" '+(offset===0?'disabled':'')+'>Previous</button><span>Records '+(data.rows.length?offset+1:0)+'–'+(offset+data.rows.length)+'</span><button class="secondary" id="next" '+(data.rows.length<50||(data.total!==null&&offset+50>=data.total)?'disabled':'')+'>Next</button></div></section>';document.querySelector('#prev').onclick=()=>liveView(offset-50);document.querySelector('#next').onclick=()=>liveView(offset+50);}catch(err){if(run!==generation)return;view.innerHTML='<h1>'+esc(tab)+'</h1><p class="note">'+esc(err.message)+'</p>';}}
+async function liveView(offset=0){if(!live)return;const tab=active,run=++generation;view.innerHTML='<h1>'+esc(tab)+'</h1><p class="muted">Loading authorized records…</p>';try{if(tab==='Overview'&&role==='support'){view.innerHTML=overviewHero()+'<section class="panel"><h2>Private content workspace</h2><p>Visitor records are restricted to the owner.</p><div class="stack">'+button('Open Creator Studio','Creator Studio')+'</div></section>';return;}if(tab==='Overview'){const results=await Promise.all(['Meetings','Messages','Subscribers'].map(t=>api({tab:t,offset:0})));if(run!==generation)return;view.innerHTML=overviewHero()+'<p class="muted">Live read-only website activity.</p><div class="stats">'+['Meetings','Messages','Subscribers'].map((t,i)=>'<article class="tile">'+t+'<strong>'+esc(results[i].total??'—')+'</strong>'+button('View records',t)+'</article>').join('')+'</div><section class="panel"><h2>Creative tools</h2><div class="stack">'+button('Open Creator Studio','Creator Studio')+'</div></section>';return;}const data=await api({tab,offset});if(run!==generation)return;const cols=tab==='Meetings'?['name','email','purpose','requested_date','requested_time','timezone','status']:tab==='Messages'?['name','email','message','status','created_at']:['email','status','consent_at'];view.innerHTML='<h1>'+esc(tab)+'</h1><p class="muted">Live records · read only</p><section class="panel"><div class="table-wrap"><table><thead><tr>'+cols.map(c=>'<th>'+esc(c.replaceAll('_',' '))+'</th>').join('')+'</tr></thead><tbody>'+data.rows.map(row=>'<tr>'+cols.map(c=>'<td>'+esc(row[c]??'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+(data.rows.length?'':'<p class="empty">No records found.</p>')+'<div class="toolbar"><button class="secondary" id="prev" '+(offset===0?'disabled':'')+'>Previous</button><span>Records '+(data.rows.length?offset+1:0)+'–'+(offset+data.rows.length)+'</span><button class="secondary" id="next" '+(data.rows.length<50||(data.total!==null&&offset+50>=data.total)?'disabled':'')+'>Next</button></div></section>';document.querySelector('#prev').onclick=()=>liveView(offset-50);document.querySelector('#next').onclick=()=>liveView(offset+50);}catch(err){if(run!==generation)return;view.innerHTML='<h1>'+esc(tab)+'</h1><p class="note">'+esc(err.message)+'</p>';}}
 async function persistentEditor(){
- const tab=active,run=++generation,kind=({'Blog':'blog','Videos':'video','Podcast':'podcast','Website profile':'profile'})[tab],blog=kind==='blog';
- let drafts=[],editing=null,busy=false,layout=normalizeBlogLayout(null),blogStage=blog?'gallery':'compose',reviewEmail=false,uncertain=false,pendingBackdrop=null,localBackdrop=null,bodyMediaAnchor=null,dragItem=null,publishedCardObserver=null;
+ const tab=active,run=++generation,kind=({'Creator Studio':'blog','Videos':'video','Podcast':'podcast','Website profile':'profile'})[tab],blog=kind==='blog';
+ let drafts=[],postsForManagement=[],editing=null,busy=false,layout=normalizeBlogLayout(null),blogStage=blog?'gallery':'compose',reviewEmail=false,uncertain=false,pendingBackdrop=null,localBackdrop=null,bodyMediaAnchor=null,dragItem=null,publishedCardObserver=null;
  const designUI=blog?'<div id="blogDesign"><div class="blog-simple-tools"><label class="blog-file secondary" hidden>Replace background<input id="coverFile" type="file" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm"></label><label class="blog-file secondary">Add to story<input id="storyFile" type="file" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,audio/mpeg,audio/ogg,audio/wav,audio/mp4"></label><button type="button" class="secondary" id="styleToggle" aria-expanded="false" aria-controls="blogOptions">Style</button></div><p class="note">Click in your story first to place media after that paragraph. You can move it after adding it.</p><div id="storyPlacement" class="story-placement" aria-label="Media placement in your story" hidden></div><p id="coverStatus" class="note"></p><div id="quickCover"></div><details id="blogOptions" class="blog-options"><summary>More writing and media tools</summary><div class="cover-fields"><label>Font style<select id="postFont"><option value="classic">Classic serif</option><option value="modern">Clean sans-serif</option><option value="editorial">Editorial serif</option></select></label><label>Theme<select id="postTheme"><option value="paper">Warm ivory</option><option value="night">Evening navy</option></select></label><label>Accent color<select id="postColor"><option value="navy">Royal navy</option><option value="gold">Antique gold</option><option value="plum">Plum</option><option value="green">Deep green</option></select></label></div><details id="blogCover"><summary>Cover settings</summary><div class="cover-fields"><label>Cover media<select id="coverMedia"></select></label><label>Video fallback still<select id="coverPoster"></select></label><label>Framing<select id="coverFit"><option value="cover">Fill the frame</option><option value="contain">Fit whole image</option></select></label><label>Focal point<select id="coverAlign"><option value="center">Center</option><option value="top">Top</option><option value="bottom">Bottom</option><option value="left">Left</option><option value="right">Right</option></select></label><label>Border<select id="coverFrame"><option value="none">None</option><option value="line">Gold line</option><option value="double">Double gold</option></select></label><label>Overlay<select id="coverShade"><option value="strong">Rich contrast</option><option value="soft">Soft light</option></select></label><label>Cover eyebrow<input id="coverKicker" maxlength="80" placeholder="E.g. A Sunday reflection"></label><label>Credit (optional)<input id="coverCredit" maxlength="120"></label></div></details><div class="stack" id="blockActions"><button type="button" class="secondary" data-add-block="paragraph">Paragraph</button><button type="button" class="secondary" data-add-block="heading">Heading</button><button type="button" class="secondary" data-add-block="quote">Quote</button><button type="button" class="secondary" data-add-block="photo">Photo link</button><button type="button" class="secondary" data-add-block="video">Video link</button><button type="button" class="secondary" data-add-block="banner">Banner link</button><button type="button" class="secondary" data-add-block="audio">Audio link</button></div><p class="note">Use files up to 20 MB. Share only media you have permission to use.</p></details><div id="contentBlocks" tabindex="-1"></div></div>':'';
- view.innerHTML='<h1>'+esc(blog?'Blog Studio':tab)+'</h1><div class="'+(blog?'blog-studio-layout':'two')+'">'+(blog?'<nav class="stack root-blog-nav" aria-label="Blog Studio views"><button type="button" class="secondary" id="goTemplates">Templates</button><button type="button" class="secondary" id="goDrafts">Drafts</button><button type="button" class="secondary" id="goTestPosts">Test posts</button></nav>':'')+'<form class="panel editor" id="savedDraft">'+(blog?'<section id="templateGallery"><p class="eyebrow">Creator Studio</p><h2>Choose a blog template</h2><p class="muted">Pick a design, replace the background, and make the story yours.</p><div class="root-template-grid" id="templateCards"></div></section>':'')+'<div id="blogCompose" '+(blog?'hidden':'')+'><h2 id="draftFormHeading">'+(blog?'Customize your design':'Create private draft')+'</h2>'+(blog?'<div class="canvas-stage" id="canvasStage"><div id="canvasGlassLayer" aria-hidden="true"></div><section class="root-blog-canvas" id="liveBlogCanvas" aria-label="Your design canvas"><div id="canvasBackground" aria-hidden="true"></div><div class="root-blog-canvas-copy"><small id="canvasEyebrow">ROOTED IN YEVREH</small><h3 id="canvasHeadline">Your headline</h3></div></section><div class="canvas-cover-tools"><label class="canvas-background-button blog-file secondary">Upload background<input id="stageBackgroundFile" type="file" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm"></label><label>Aspect ratio<select id="coverRatio"><option value="wide">Wide · 16:9</option><option value="editorial">Editorial · 4:3</option><option value="square">Square · 1:1</option><option value="portrait">Portrait · 4:5</option></select></label><button type="button" class="secondary" id="toggleCanvasVideo" hidden>Play background</button><label class="canvas-glass-option"><input type="checkbox" id="storyGlass"> Glass background</label></div><div class="canvas-writing"><button type="button" class="secondary box-drag-grip" id="writingBoxGrip" hidden aria-label="Move the writing box; use the sliders for keyboard control">Move writing box</button><div class="writing-positions"><label>Title position<select id="writingTitlePosition"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label><label>Story position<select id="writingBodyPosition"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label></div>':'')+'<label>Title<input name="title" required maxlength="120" '+(blog?'placeholder="Give your post a title"':'')+'></label><label>'+(blog?'Your story':'Content or notes')+'<textarea name="body" required maxlength="10000" '+(blog?'placeholder="Start writing…"':'')+'></textarea></label>'+(blog?'</div></div><details class="box-controls" id="writingBoxControls" hidden><summary>Writing box position</summary><div class="cover-fields"><label>Left to right <output id="writingBoxXValue" for="writingBoxX">50%</output><input type="range" id="writingBoxX" min="0" max="100" step="1"></label><label>Top to bottom <output id="writingBoxYValue" for="writingBoxY">100%</output><input type="range" id="writingBoxY" min="0" max="100" step="1"></label></div><button type="button" class="secondary" id="resetWritingBox">Reset box position</button><hr><div class="cover-fields"><label>Box shape<select id="writingBoxPreset"><option value="auto">Automatic</option><option value="wide">Wide rectangle</option><option value="square">Square</option><option value="portrait">Tall rectangle</option><option value="custom">Custom</option></select></label><label>Box width <output id="writingBoxWidthValue" for="writingBoxWidth">84%</output><input type="range" id="writingBoxWidth" min="30" max="100" step="1"></label><label>Box proportions <output id="writingBoxRatioValue" for="writingBoxRatio">Fits the writing</output><input type="range" id="writingBoxRatio" min="50" max="250" step="1" aria-label="Box proportions, from tall to wide"></label></div><p class="note">Box shape is separate from the cover. Longer text can make the box taller.</p></details><details class="writing-style"><summary>Text &amp; Glass</summary><div class="cover-fields"><label>Title color<input type="color" id="writingTitleColor"></label><label>Body color<input type="color" id="writingBodyColor"></label><label>Glass opacity <output id="writingOpacityReadout" for="writingOpacity">70%</output><input id="writingOpacity" type="range" min="0" max="100" step="1"></label><label>Writing border<select id="writingBorder"><option value="">Theme default</option><option value="none">No border</option><option value="line">Gold outline</option></select></label></div><button type="button" class="secondary" id="resetWritingStyle">Reset text &amp; glass</button></details>':'')+(['video','podcast'].includes(kind)?'<label>Media link (optional)<input name="media_url" type="url" maxlength="2048"></label>':'')+designUI+'<div class="stack blog-save-actions">'+(blog?'<button type="button" class="secondary" id="showSite">Preview</button>':'')+'<button id="saveDraftButton" type="submit" class="action" disabled>Save draft</button><button type="button" class="secondary" id="cancelEdit" hidden>Cancel edit</button></div></div>'+(blog?'<section id="blogReview" hidden><div class="stack"><button type="button" class="secondary" id="backToWriting">Back to writing</button><button type="button" class="secondary" id="switchPreview">Email preview</button><button type="button" class="action" id="publishFromReview" hidden>Publish to test preview</button></div><details id="draftSocialBox" class="social-kit-wrap"><summary>Prepare social share</summary><div id="draftSocialKit"></div></details><div id="articlePreview" aria-live="polite"></div></section>':'')+'<p id="draftStatus" role="status"></p><p class="note">'+(blog?'Drafts stay private until explicitly published. Publishing here is for the test preview only.':'Saved drafts are private. Publishing is not enabled for this section.')+'</p></form><section class="panel" id="blogSavedPane" '+(blog?'hidden':'')+'><h2>My saved drafts</h2><div id="savedList" aria-live="polite">Loading…</div></section>'+(blog?'<section class="panel" id="blogPublishedPane" hidden><h2>Published in test preview</h2><p class="note">Only visible after secure sign-in. Select a still preview to open that post.</p><div id="testPosts" class="test-post-cards" aria-live="polite">Loading…</div><details id="publishedSocialBox" class="social-kit-wrap" hidden><summary>Prepare social share from a test post</summary><label>Choose a test post<select id="socialTestPost"></select></label><div id="testSocialKit"></div></details><p><a href="/blog/" target="_blank" rel="noopener">Open the test blog</a></p></section>':'')+'</div>';
+ view.innerHTML='<h1>'+esc(blog?'Creator Studio':tab)+'</h1>'+(blog?'':'<div class="stack">'+button('Back to Creator Studio','Creator Studio')+'</div>')+'<div class="'+(blog?'blog-studio-layout':'two')+'">'+(blog?'<nav class="stack root-blog-nav" aria-label="Blog Studio views"><button type="button" class="secondary" id="goTemplates">Templates</button><button type="button" class="secondary" id="goDrafts">Drafts</button><button type="button" class="secondary" id="goTestPosts">Test posts</button></nav>':'')+'<form class="panel editor" id="savedDraft">'+(blog?'<section id="templateGallery"><p class="eyebrow">Creator Studio</p><h2>What are you creating?</h2><div class="stack"><button type="button" class="secondary" id="createVideo">Video post</button><button type="button" class="secondary" id="createQuote">Quote post</button>'+button('Video drafts','Videos')+button('Podcast drafts','Podcast')+button('Profile drafts','Website profile')+'</div><h3>Blog templates</h3><p class="muted">Pick a design, replace the background, and make the story yours.</p><div class="root-template-grid" id="templateCards"></div></section>':'')+'<div id="blogCompose" '+(blog?'hidden':'')+'><h2 id="draftFormHeading">'+(blog?'Customize your design':'Create private draft')+'</h2>'+(blog?'<div class="canvas-stage" id="canvasStage"><div id="canvasGlassLayer" aria-hidden="true"></div><section class="root-blog-canvas" id="liveBlogCanvas" aria-label="Your design canvas"><div id="canvasBackground" aria-hidden="true"></div><div class="root-blog-canvas-copy"><small id="canvasEyebrow">ROOTED IN YEVREH</small><h3 id="canvasHeadline">Your headline</h3></div></section><div class="canvas-cover-tools"><label class="canvas-background-button blog-file secondary">Upload background<input id="stageBackgroundFile" type="file" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm"></label><label>Aspect ratio<select id="coverRatio"><option value="wide">Wide · 16:9</option><option value="editorial">Editorial · 4:3</option><option value="square">Square · 1:1</option><option value="portrait">Portrait · 4:5</option></select></label><button type="button" class="secondary" id="toggleCanvasVideo" hidden>Play background</button><label class="canvas-glass-option"><input type="checkbox" id="storyGlass"> Glass background</label></div><div class="canvas-writing"><button type="button" class="secondary box-drag-grip" id="writingBoxGrip" hidden aria-label="Move the writing box; use the sliders for keyboard control">Move writing box</button><div class="writing-positions"><label>Title position<select id="writingTitlePosition"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label><label>Story position<select id="writingBodyPosition"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label></div>':'')+'<label>Title<input name="title" required maxlength="120" '+(blog?'placeholder="Give your post a title"':'')+'></label><label>'+(blog?'Your story':'Content or notes')+'<textarea name="body" required maxlength="10000" '+(blog?'placeholder="Start writing…"':'')+'></textarea></label>'+(blog?'</div></div><details class="box-controls" id="writingBoxControls" hidden><summary>Writing box position</summary><div class="cover-fields"><label>Left to right <output id="writingBoxXValue" for="writingBoxX">50%</output><input type="range" id="writingBoxX" min="0" max="100" step="1"></label><label>Top to bottom <output id="writingBoxYValue" for="writingBoxY">100%</output><input type="range" id="writingBoxY" min="0" max="100" step="1"></label></div><button type="button" class="secondary" id="resetWritingBox">Reset box position</button><hr><div class="cover-fields"><label>Box shape<select id="writingBoxPreset"><option value="auto">Automatic</option><option value="wide">Wide rectangle</option><option value="square">Square</option><option value="portrait">Tall rectangle</option><option value="custom">Custom</option></select></label><label>Box width <output id="writingBoxWidthValue" for="writingBoxWidth">84%</output><input type="range" id="writingBoxWidth" min="30" max="100" step="1"></label><label>Box proportions <output id="writingBoxRatioValue" for="writingBoxRatio">Fits the writing</output><input type="range" id="writingBoxRatio" min="50" max="250" step="1" aria-label="Box proportions, from tall to wide"></label></div><p class="note">Box shape is separate from the cover. Longer text can make the box taller.</p></details><details class="writing-style"><summary>Text &amp; Glass</summary><div class="cover-fields"><label>Title color<input type="color" id="writingTitleColor"></label><label>Body color<input type="color" id="writingBodyColor"></label><label>Glass opacity <output id="writingOpacityReadout" for="writingOpacity">70%</output><input id="writingOpacity" type="range" min="0" max="100" step="1"></label><label>Writing border<select id="writingBorder"><option value="">Theme default</option><option value="none">No border</option><option value="line">Gold outline</option></select></label></div><button type="button" class="secondary" id="resetWritingStyle">Reset text &amp; glass</button></details>':'')+(['video','podcast'].includes(kind)?'<label>Media link (optional)<input name="media_url" type="url" maxlength="2048"></label>':'')+designUI+'<div class="stack blog-save-actions">'+(blog?'<button type="button" class="secondary" id="showSite">Preview</button>':'')+'<button id="saveDraftButton" type="submit" class="action" disabled>Save draft</button><button type="button" class="secondary" id="cancelEdit" hidden>Cancel edit</button></div></div>'+(blog?'<section id="blogReview" hidden><div class="stack"><button type="button" class="secondary" id="backToWriting">Back to writing</button><button type="button" class="secondary" id="switchPreview">Email preview</button><button type="button" class="action" id="publishFromReview" hidden>Publish now</button><button type="button" class="secondary" id="removeFromReview">Remove</button></div><div id="scheduleControls" class="stack" hidden><label>Publish date and time <span id="scheduleZone"></span><input type="datetime-local" id="scheduleAt"></label><button class="secondary" type="button" id="scheduleFromReview">Schedule test post</button></div><details id="draftSocialBox" class="social-kit-wrap"><summary>Prepare social share</summary><div id="draftSocialKit"></div></details><div id="articlePreview" aria-live="polite"></div></section>':'')+'<p id="draftStatus" role="status"></p><p class="note">'+(blog?'Drafts stay private until explicitly published. Publishing here is for the test preview only.':'Saved drafts are private. Publishing is not enabled for this section.')+'</p></form><section class="panel" id="blogSavedPane" '+(blog?'hidden':'')+'><h2>My saved drafts</h2><div id="savedList" aria-live="polite">Loading…</div>'+(blog?'<section id="scheduledSection" hidden><h2>Scheduled test posts</h2><div id="scheduledList"></div></section>':'')+'</section>'+(blog?'<section class="panel" id="blogPublishedPane" hidden><h2>Published in test preview</h2><p class="note">Only visible after secure sign-in. Select a still preview to open that post.</p><div id="testPosts" class="test-post-cards" aria-live="polite">Loading…</div><details id="publishedSocialBox" class="social-kit-wrap" hidden><summary>Prepare social share from a test post</summary><label>Choose a test post<select id="socialTestPost"></select></label><div id="testSocialKit"></div></details><p><a href="/blog/" target="_blank" rel="noopener">Open the test blog</a></p></section>':'')+'</div>';
  const form=document.querySelector('#savedDraft'),list=document.querySelector('#savedList'),btn=form.querySelector('#saveDraftButton'),cancel=document.querySelector('#cancelEdit'),heading=document.querySelector('#draftFormHeading'),status=document.querySelector('#draftStatus'),published=document.querySelector('#testPosts');
  const title=form.querySelector('[name=title]'),body=form.querySelector('[name=body]');
 
@@ -96,6 +98,7 @@ async function persistentEditor(){
  const quickCover=document.querySelector('#quickCover');
  const cover=document.querySelector('#blogCover'),coverMedia=document.querySelector('#coverMedia'),coverPoster=document.querySelector('#coverPoster');
 
+ const scheduleControls=document.querySelector('#scheduleControls'),scheduleAt=document.querySelector('#scheduleAt'),scheduleButton=document.querySelector('#scheduleFromReview'),removeReview=document.querySelector('#removeFromReview'),scheduledList=document.querySelector('#scheduledList');
  const gallery=document.querySelector('#templateGallery'),savedPane=document.querySelector('#blogSavedPane'),publishedPane=document.querySelector('#blogPublishedPane'),templates=document.querySelector('#templateCards'),canvas=document.querySelector('#liveBlogCanvas'),canvasBg=document.querySelector('#canvasBackground'),canvasKicker=document.querySelector('#canvasEyebrow'),canvasHeadline=document.querySelector('#canvasHeadline'),publishButton=document.querySelector('#publishFromReview');
   const shapePresets={wide:{width:86,ratio:180},square:{width:65,ratio:100},portrait:{width:44,ratio:65}};
  function mountSocial(target,post){
@@ -129,7 +132,13 @@ async function persistentEditor(){
   for(const [id,step] of [['goTemplates','gallery'],['goDrafts','drafts'],['goTestPosts','published']])document.querySelector('#'+id).setAttribute('aria-pressed',String(step===value));
   if(value!=='review')clearPreview();
   if(value==='compose'){drawCanvas();playCanvasVideo();}else canvasBg?.querySelector('video')?.pause?.();
-  if(publishButton)publishButton.hidden=value!=='review'||reviewEmail||role!=='owner'||uncertain;
+  if(publishButton){
+   publishButton.hidden=value!=='review'||reviewEmail||role!=='owner'||uncertain;
+   const isPublished=editing?.published_at&&Date.parse(editing.published_at)<=Date.now();
+   publishButton.textContent=isPublished?'Update test post':'Publish now';
+   scheduleControls.hidden=publishButton.hidden||Boolean(isPublished);
+   removeReview.hidden=value!=='review'||(editing?.published_at&&role!=='owner')||uncertain;
+  }
  }
  function playCanvasVideo(){
   const v=canvasBg?.querySelector('video');
@@ -211,6 +220,21 @@ async function persistentEditor(){
    '<span class="root-template-image" data-template-theme="'+esc(t.theme)+'">'+(t.art?'<img loading="lazy" src="'+esc(t.art)+'" alt="">':'')+'<span><small>'+esc(t.kicker||'ROOTED IN YEVREH')+'</small><strong>'+esc(t.sample)+'</strong></span></span>'+
    '<span class="root-template-meta"><b>'+esc(t.name)+'</b><small>'+esc(t.mood)+'</small></span></button>').join('');
   templates.onclick=e=>{const b=e.target.closest('button[data-blog-template]');if(!b||busy)return;const preset=blogTemplateDefaults(b.dataset.blogTemplate);if(!preset)return;layout={...preset,blocks:layout.blocks,...(layout.writing?{writing:layout.writing}:{}),...(layout.templateRatio?{templateRatio:layout.templateRatio}:{}),...(layout.glass?{glass:true}:{}),...(layout.hero?{hero:layout.hero}:{})};uncertain=false;drawBlocks();stage('compose');heading.textContent='Customize · '+labelOf();describe('');title.focus();};
+  const starter=kind=>{
+   if(busy)return;
+   if((title.value||body.value)&&!window.confirm('Start a new design? Unsaved changes to this one will be lost.'))return;
+   endEdit();
+   layout=blogTemplateDefaults(kind==='quote'?'reflection':'studio')||normalizeBlogLayout(null);
+   drawBlocks();stage('compose');
+   heading.textContent=kind==='quote'?'Create a quote post':'Create a video post';
+   title.placeholder=kind==='quote'?'Give your quote a title':'Give your video a title';
+   body.placeholder=kind==='quote'?'Write your quote…':'Add a caption or story…';
+   title.focus();
+   if(kind==='video')document.querySelector('#stageBackgroundFile').focus();
+  };
+  document.querySelector('#createVideo').onclick=()=>starter('video');
+  document.querySelector('#createQuote').onclick=()=>starter('quote');
+  document.querySelector('#scheduleZone').textContent='('+Intl.DateTimeFormat().resolvedOptions().timeZone+')';
   document.querySelector('#goTemplates').onclick=()=>{if(!busy)stage('gallery');};
   document.querySelector('#goDrafts').onclick=()=>{if(!busy)stage('drafts');};
   document.querySelector('#goTestPosts').onclick=()=>{if(!busy)stage('published');};
@@ -388,12 +412,25 @@ async function persistentEditor(){
   document.querySelector('#showSite').onclick=()=>show(false);switcher.onclick=()=>show(!reviewEmail);
  }
  const describe=(msg)=>{if(run===generation)status.textContent=msg;};
- function endEdit(){releaseLocalBackdrop();editing=null;uncertain=false;if(blog)stage('gallery');else composer.hidden=false;form.reset();layout=normalizeBlogLayout(null);drawBlocks();heading.textContent=blog?'Write a post':'Create private draft';btn.textContent='Save draft';cancel.hidden=true;}
- function setBusy(value){busy=value;btn.disabled=value;cancel.disabled=value;if(blog){document.querySelector('#coverFile').disabled=value;document.querySelector('#stageBackgroundFile').disabled=value;if(publishButton)publishButton.disabled=value;document.querySelector('#storyFile').disabled=value;document.querySelector('#showSite').disabled=value;}list.querySelectorAll('button').forEach(b=>b.disabled=value);}
+ function endEdit(){releaseLocalBackdrop();editing=null;uncertain=false;if(blog){title.placeholder='Give your post a title';body.placeholder='Start writing…';stage('gallery');}else composer.hidden=false;form.reset();layout=normalizeBlogLayout(null);drawBlocks();heading.textContent=blog?'Write a post':'Create private draft';btn.textContent='Save draft';cancel.hidden=true;}
+ function setBusy(value){busy=value;btn.disabled=value;cancel.disabled=value;if(blog){document.querySelector('#coverFile').disabled=value;document.querySelector('#stageBackgroundFile').disabled=value;if(publishButton){publishButton.disabled=value;scheduleButton.disabled=value;removeReview.disabled=value;}document.querySelector('#storyFile').disabled=value;document.querySelector('#showSite').disabled=value;}for(const pane of [list,published,scheduledList])pane?.querySelectorAll('button').forEach(b=>b.disabled=value);}
  function buttons(d){
   if(!blog)return '';
   const attrs=' data-id="'+esc(d.id)+'"';
-  return '<div class="stack"><button class="secondary" type="button" data-draft-action="edit"'+attrs+'>Edit</button><button class="secondary" type="button" data-draft-action="remove"'+attrs+'>Remove</button>'+(role==='owner'?'<button class="action" type="button" data-draft-action="publish"'+attrs+'>Publish to test preview</button>':'')+'</div>';
+  const other=d.published_at,scheduled=other&&Date.parse(other)>Date.now();
+  return '<div class="stack"><button class="secondary" type="button" data-draft-action="edit"'+attrs+'>Edit</button><button class="secondary" type="button" data-draft-action="remove"'+attrs+'>Remove</button>'+(scheduled?'<button class="secondary" type="button" data-draft-action="unschedule"'+attrs+'>Return to drafts</button>':'')+(!other&&role==='owner'?'<button class="action" type="button" data-draft-action="review"'+attrs+'>Preview</button>':'')+'</div>';
+ }
+ function localDate(iso){
+  const d=new Date(iso);
+  if(!Number.isFinite(d.getTime()))return '';
+  return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
+ }
+ function loadEdit(d){
+  releaseLocalBackdrop();editing=d;uncertain=false;title.value=d.title;body.value=d.body;
+  layout=normalizeBlogLayout(d.blog_layout)??normalizeBlogLayout(null);drawBlocks();stage('compose');
+  heading.textContent='Continue design · '+labelOf();btn.textContent=d.published_at?'Save post changes':'Save changes';
+  scheduleAt.value=d.published_at&&Date.parse(d.published_at)>Date.now()?localDate(d.published_at):'';
+  cancel.hidden=false;describe('Editing “'+d.title+'”.');title.focus();
  }
  async function refresh(){
   const data=await api({tab:'drafts',kind});if(run!==generation)return;
@@ -401,12 +438,16 @@ async function persistentEditor(){
   setBusy(busy);
   if(published){
    try{const posts=await api({tab:'preview_blog'});if(run!==generation)return;
-    published.innerHTML=posts.rows.length?posts.rows.map(d=>renderBlogPost(d,{thumbnail:true})).join(''):'<p class="muted">No test posts have been published yet.</p>';
+    postsForManagement=posts.rows;
+    const timestamp=Date.now(),posted=posts.rows.filter(d=>Date.parse(d.published_at)<=timestamp),scheduled=posts.rows.filter(d=>Date.parse(d.published_at)>timestamp);
+    document.querySelector('#scheduledSection').hidden=!scheduled.length;
+    scheduledList.innerHTML=scheduled.map(d=>'<article class="item"><div><strong>'+esc(d.title)+'</strong><p>Scheduled for '+esc(new Date(d.published_at).toLocaleString())+'</p>'+buttons(d)+'</div></article>').join('');
+    published.innerHTML=posted.length?posted.map(d=>'<div>'+renderBlogPost(d,{thumbnail:true})+buttons(d)+'</div>').join(''):'<p class="muted">No test posts have been published yet.</p>';
     const socialBox=document.querySelector('#publishedSocialBox'),postPicker=document.querySelector('#socialTestPost');
-    socialBox.hidden=!posts.rows.length;
-    postPicker.innerHTML=posts.rows.map((d,i)=>'<option value="'+i+'">'+esc(d.title)+'</option>').join('');
-    postPicker.onchange=()=>{const chosen=posts.rows[Number(postPicker.value)];if(chosen)mountSocial(document.querySelector('#testSocialKit'),chosen);};
-    if(posts.rows.length){postPicker.value='0';postPicker.onchange();}
+    socialBox.hidden=!posted.length;
+    postPicker.innerHTML=posted.map((d,i)=>'<option value="'+i+'">'+esc(d.title)+'</option>').join('');
+    postPicker.onchange=()=>{const chosen=posted[Number(postPicker.value)];if(chosen)mountSocial(document.querySelector('#testSocialKit'),chosen);};
+    if(posted.length){postPicker.value='0';postPicker.onchange();}
     publishedCardObserver?.disconnect();
     const showStill=video=>{video.src=video.dataset.stillSrc;delete video.dataset.stillSrc;};
     const videos=published.querySelectorAll('video[data-still-src]');
@@ -414,26 +455,39 @@ async function persistentEditor(){
      publishedCardObserver=new IntersectionObserver((entries,observer)=>{for(const {isIntersecting,target} of entries)if(isIntersecting){observer.unobserve(target);showStill(target);}});
      for(const video of videos)publishedCardObserver.observe(video);
     }else for(const video of videos)showStill(video);
+    setBusy(busy);
    }catch(err){if(run===generation)published.textContent=err.message;}
   }
  }
  const refreshAfterSave=async success=>{describe(success);try{await refresh();}catch{describe(success+' The list could not refresh. Reopen this section.');}};
  cancel.onclick=()=>{if(!busy)endEdit();};
  bindTemplateChoices();
- list.addEventListener('click',async e=>{
-  const action=e.target.closest('button[data-draft-action]');if(!blog||busy||!action||run!==generation)return;
-  const d=drafts.find(x=>String(x.id)===action.dataset.id);if(!d)return;
-  if(action.dataset.draftAction==='edit'){
-   releaseLocalBackdrop();editing=d;uncertain=false;title.value=d.title;body.value=d.body;layout=normalizeBlogLayout(d.blog_layout)??normalizeBlogLayout(null);drawBlocks();stage('compose');heading.textContent='Continue design · '+labelOf();btn.textContent='Save changes';cancel.hidden=false;describe('Editing “'+d.title+'”.');title.focus();return;
-  }
-  const publish=action.dataset.draftAction==='publish';
-  if(!publish&&action.dataset.draftAction!=='remove')return;
-  if(publish&&role!=='owner')return;
-  if(!window.confirm(publish?'Publish the saved version of “'+d.title+'” to the test preview? Nothing will go to the live site.':'Remove “'+d.title+'” from your saved drafts? It will not be permanently deleted.'))return;
+ async function removeOrUnschedule(d,unschedule=false){
+  if(d.published_at&&role!=='owner')return;
+  const prompt=unschedule?'Cancel the schedule and return “'+d.title+'” to drafts?':d.published_at?'Remove “'+d.title+'” from the test blog or schedule? Its source will be archived.':'Remove “'+d.title+'” from your saved drafts? It will not be permanently deleted.';
+  if(!window.confirm(prompt))return;
   setBusy(true);
-  try{await api(null,{action:publish?'publish_blog':'remove_blog',id:d.id,revision:d.revision});if(run!==generation)return;if(editing?.id===d.id)endEdit();await refreshAfterSave(publish?'Published to the test preview.':'Draft removed from your list.');}
-  catch(err){describe(err.message);}finally{if(run===generation)setBusy(false);}
- });
+  try{
+   await api(null,{action:unschedule?'cancel_schedule':d.published_at?'remove_post':'remove_blog',id:d.id,revision:d.revision});
+   if(run!==generation)return;
+   if(editing?.id===d.id)endEdit();
+   if(unschedule)stage('drafts');
+   await refreshAfterSave(unschedule?'Schedule canceled. The post is back in Drafts.':d.published_at?'Post removed from the test blog or schedule.':'Draft removed from your list.');
+  }catch(err){describe(err.message);}finally{if(run===generation)setBusy(false);}
+ }
+ async function handleSavedClick(e){
+  const action=e.target.closest('button[data-draft-action]');if(!blog||busy||!action||run!==generation)return;
+  const d=[...drafts,...postsForManagement].find(x=>String(x.id)===action.dataset.id);if(!d)return;
+  if(['edit','review'].includes(action.dataset.draftAction)){
+   loadEdit(d);if(action.dataset.draftAction==='review')document.querySelector('#showSite').click();
+  }else if(action.dataset.draftAction==='remove'||action.dataset.draftAction==='unschedule')await removeOrUnschedule(d,action.dataset.draftAction==='unschedule');
+ }
+ for(const pane of [list,published,scheduledList])pane?.addEventListener('click',handleSavedClick);
+ if(removeReview)removeReview.onclick=()=>{
+  if(busy||uncertain)return;
+  if(editing){const d=editing;return removeOrUnschedule({...d,title:title.value||'Untitled post'});}
+  if(window.confirm('Discard this unsaved preview and return to Templates?')){endEdit();describe('Unsaved preview discarded.');}
+ };
 
  async function persistCurrent(){
   const data=Object.fromEntries(new FormData(form)),design=readyLayout();
@@ -441,32 +495,44 @@ async function persistentEditor(){
   if(blog&&!design){describe('Complete or remove unfinished content blocks before saving.');return null;}
   if(blog)data.blog_layout=design;
   const prior=editing;
-  const result=await api(null,prior?{action:'update_blog',id:prior.id,revision:prior.revision,title:data.title,body:data.body,blog_layout:data.blog_layout}:{action:'save_draft',kind,...data});
+  const result=await api(null,prior?{action:prior.published_at?'update_post':'update_blog',id:prior.id,revision:prior.revision,title:data.title,body:data.body,blog_layout:data.blog_layout}:{action:'save_draft',kind,...data});
   if(run!==generation)return null;
   if(blog){const id=prior?result.id:result.draft?.id,revision=prior?result.revision:result.draft?.revision;
    if(!id||!Number.isSafeInteger(revision)){uncertain=true;throw Error('The save could not be confirmed. Check Drafts before trying again.');}
-   editing={id,revision};heading.textContent='Customize · '+labelOf();btn.textContent='Save changes';cancel.hidden=false;
+   editing={id,revision,published_at:prior?.published_at};heading.textContent='Customize · '+labelOf();btn.textContent=editing.published_at?'Save post changes':'Save changes';cancel.hidden=false;
   }else form.reset();
   return blog?editing:{ok:true};
  }
  form.addEventListener('submit',async e=>{
   e.preventDefault();if(busy||btn.disabled||run!==generation)return;
-  setBusy(true);try{const saved=await persistCurrent();if(saved&&run===generation)await refreshAfterSave('Private draft saved.');}
+  if(editing?.published_at&&Date.parse(editing.published_at)<=Date.now()){
+   document.querySelector('#showSite').click();return;
+  }
+  setBusy(true);try{const saved=await persistCurrent();if(saved&&run===generation)await refreshAfterSave(saved.published_at?'Scheduled post updated.':'Private draft saved.');}
   catch(err){describe(err.message);}finally{if(run===generation)setBusy(false);}
  });
- if(publishButton)publishButton.onclick=async()=>{
+ async function commitReview(schedule=false){
   if(busy||uncertain||role!=='owner'||run!==generation)return;
-  if(!window.confirm('Publish this article to the protected test blog? Nothing will go live or be emailed.'))return;
+  const design=readyLayout(),nextTitle=title.value.trim(),nextBody=body.value.trim();
+  if(!design||!nextTitle||!nextBody){describe('Add a title and story and finish all media before publishing.');return;}
+  const when=schedule?new Date(scheduleAt.value):null;
+  if(schedule&&(!scheduleAt.value||!Number.isFinite(when.getTime())||when.getTime()<=Date.now()||localDate(when)!==scheduleAt.value)){describe('Choose a valid future date and time in your time zone.');return;}
+  const isPosted=editing?.published_at&&Date.parse(editing.published_at)<=Date.now();
+  if(schedule&&isPosted){describe('This test post is already published.');return;}
+  if(!window.confirm(schedule?'Schedule this test post for '+when.toLocaleString()+'? Nothing will go live or be emailed.':isPosted?'Update this posted article in the protected test blog?':'Publish to the protected test blog now? Nothing will go live or be emailed.'))return;
   setBusy(true);let attempted=false;
   try{
-   const saved=await persistCurrent();if(!saved||run!==generation)return;
-   attempted=true;await api(null,{action:'publish_blog',id:saved.id,revision:saved.revision});
-   if(run!==generation)return;endEdit();stage('published');await refreshAfterSave('Published to the protected test blog.');
+   const saved=editing??await persistCurrent();if(!saved||run!==generation)return;
+   attempted=true;
+   await api(null,{action:schedule?'schedule_blog':isPosted?'update_post':'publish_blog',id:saved.id,revision:saved.revision,existingPost:Boolean(saved.published_at),title:nextTitle,body:nextBody,blog_layout:design,...(schedule?{publishAt:when.toISOString()}:{})});
+   if(run!==generation)return;endEdit();stage(schedule?'drafts':'published');
+   await refreshAfterSave(schedule?'Test post scheduled.':isPosted?'Test post updated.':'Published to the protected test blog.');
   }catch(err){
-   if(attempted){uncertain=true;publishButton.hidden=true;describe('Publication could not be confirmed. Check Test posts before trying again.');}
+   if(attempted&&(!err.status||err.status===409||err.status>=500)){uncertain=true;stage('review');describe('Change could not be confirmed. Check Drafts and Test posts before trying again.');}
    else describe(err.message);
   }finally{if(run===generation)setBusy(false);}
- };
+ }
+ if(publishButton){publishButton.onclick=()=>commitReview();scheduleButton.onclick=()=>commitReview(true);}
  drawBlocks();if(blog)stage('gallery');
  try{await refresh();}catch(err){if(run===generation){list.textContent=err.message;describe('Drafts did not load. Reopen this section before editing.');return;}}
  if(run===generation)setBusy(false);
