@@ -130,3 +130,16 @@ test('the selected frame prioritizes a real still or branded fallback, without e
  assert.match(active,/data-blog-motion muted loop playsinline preload="metadata".*\/api\/admin-records/);
  assert.match(ahead,/preload="none".*ahead\.mp4/);assert.doesNotMatch(ahead,/fetchpriority="high"|autoplay/);
 });
+test('title and story positions are independent in editor, preview, card, and the full test post',async()=>{
+ const t=harness();await t.run;t.Q('#templateCards').onclick({target:{closest:()=>({dataset:{blogTemplate:'reflection'}})}});t.Q('#storyGlass').onchange({target:{checked:true}});t.Q('[name=title]').value='Title on the right';t.Q('[name=body]').value='Story in the center.\n\nSecond paragraph.';
+ const css={};t.Q('#canvasStage').style={setProperty:(key,value)=>{css[key]=value;}};
+ t.Q('#writingTitlePosition').onchange({target:{value:'right'}});t.Q('#writingBodyPosition').onchange({target:{value:'center'}});
+ assert.equal(css['--title-alignment'],'right');assert.equal(css['--body-alignment'],'center');
+ t.Q('#showSite').onclick();assert.match(t.Q('#articlePreview').innerHTML,/<h1[^>]*text-align:right[^>]*>Title on the right<\/h1><p style="text-align:center;">Story in the center\.<\/p><p style="text-align:center;">Second paragraph/);
+ t.Q('#backToWriting').onclick();await t.Q('#savedDraft').onsubmit({preventDefault(){}});
+ const saved=t.requests.find(x=>x.action==='save_draft').blog_layout;assert.deepEqual(saved.writing,{titleAlign:'right',bodyAlign:'center'});
+ assert.equal(normalizeBlogLayout({...saved,writing:{titleAlign:'right;opacity:0',bodyAlign:'center'}}).writing.titleAlign,undefined);
+ const post={id:'alignment-test',title:'Title on the right',body:'Story in the center.',blog_layout:saved};
+ assert.match(renderBlogFeed([post],'#alignment-test').html,/<h1[^>]*text-align:right[^>]*>.*<p style="text-align:center;">Story in the center\./);
+ assert.match(renderBlogPost(post,{thumbnail:true}),/<h3[^>]*text-align:right[^>]*>.*<p[^>]*text-align:center/);
+});
