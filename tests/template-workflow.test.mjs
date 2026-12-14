@@ -4,12 +4,12 @@ import {readFileSync} from 'node:fs';const html=readFileSync(new URL('../admin/i
 const script=html.slice(html.indexOf('async function persistentEditor()'),html.indexOf("document.addEventListener('click'",html.indexOf('async function persistentEditor()')));
 test('Rooted templates round-trip as finished layouts and support a blank design',()=>{assert.equal(BLOG_TEMPLATES.length,5);for(const t of BLOG_TEMPLATES){const n=normalizeBlogLayout(blogTemplateDefaults(t.id));assert.equal(n.template,t.id);assert.equal(n.templateCover,Boolean(t.art));const output=renderBlogPost({title:'Example',body:'Words',blog_layout:n});if(t.art)assert.ok(output.includes(t.art));else assert.doesNotMatch(output,/<header/);} });
 test('custom uploaded cover overrides starter art and newsletter still uses no background video',()=>{const b=blogTemplateDefaults('reflection');b.blocks=[{type:'video',url:'https://example.test/cover.mp4'}];b.hero={index:0,ratio:'wide',kicker:'Original'};const p={title:'Test',body:'Copy',blog_layout:b};const article=renderBlogPost(p);assert.match(article,/data-blog-motion/);assert.doesNotMatch(article,/faith_in_the_everyday/);assert.doesNotMatch(renderBlogPost(p,{email:true}),/<video/);});
-function harness(){
+function harness(posts=[]){
  const els=new Map(),requests=[];
  const Q=k=>{if(!els.has(k))els.set(k,{id:k.replace(/^#/,''),hidden:false,disabled:false,files:[],value:'',textContent:'',innerHTML:'',dataset:{},querySelector:Q,querySelectorAll:()=>[],addEventListener(n,fn){this["on"+n]=fn;},replaceChildren(){this.innerHTML='';},setAttribute(){},focus(){},reset(){}});return els.get(k)};
  const doc={querySelector:Q,getElementById:id=>Q('#'+id)};
  class WebForm{constructor(){} append(){} *[Symbol.iterator](){yield ['title',Q('[name=title]').value];yield ['body',Q('[name=body]').value];}}
- const api=async(q,b)=>{requests.push(b??q);if(b?.action==='save_draft')return {draft:{id:'draft-1',revision:1}};if(b?.action==='update_blog')return {id:'draft-1',revision:2};if(b?.action==='publish_blog')return {id:'draft-1',revision:3};return {rows:[]}};
+ const api=async(q,b)=>{requests.push(b??q);if(b?.action==='save_draft')return {draft:{id:'draft-1',revision:1}};if(b?.action==='update_blog')return {id:'draft-1',revision:2};if(b?.action==='publish_blog')return {id:'draft-1',revision:3};return {rows:q?.tab==='preview_blog'?posts:[]}};
  const exec=new Function('document','api','FormData','renderBlogPost','clearBlogMotion','bindBlogMotion','location','view','esc','normalizeBlogLayout','blogWritingColors','BLOG_TEMPLATES','blogTemplate','blogTemplateDefaults','window','storyParagraphs','storyPositionAt','renderBlogGlassBackdrop','bindBlogGlassMotion',`let active='Blog',role='owner',generation=0;${script};return persistentEditor();`);
  const run=exec(doc,api,WebForm,renderBlogPost,()=>{},()=>{},{origin:'https://preview.example.com'},Q('#view'),String,normalizeBlogLayout,blogWritingColors,BLOG_TEMPLATES,blogTemplate,blogTemplateDefaults,{confirm:()=>true},storyParagraphs,storyPositionAt,renderBlogGlassBackdrop,bindBlogGlassMotion);
  return {Q,run,requests};
@@ -88,4 +88,12 @@ test('editor, preview, and a saved test post share the same default and explicit
  await t.Q('#savedDraft').onsubmit({preventDefault(){}});const layout=t.requests.find(x=>x.action==='save_draft').blog_layout;
  const testPost=renderBlogPost({title:'Color check',body:'Exact ink',blog_layout:JSON.parse(JSON.stringify(layout))});
  assert.match(testPost,/color:#ffddaa;line-height.*<h1 style="color:#ffffff/);
+});
+test('Test posts gallery shows a paused cover thumbnail and links to the exact authorized post',async()=>{
+ const post={id:'6b1a59e0-1122-43f0-819f-9303b0071122',title:'A & B',body:'A teaser <script> stays readable.',blog_layout:{...blogTemplateDefaults('reflection'),glass:true,blocks:[{type:'video',url:'https://example.test/cover.mp4'}],hero:{index:0}}};
+ const t=harness([post]);await t.run;t.Q('#goTestPosts').onclick();
+ const card=t.Q('#testPosts').innerHTML;assert.match(card,/data-test-post-card.*href="\/blog\/#6b1a59e0-1122-43f0-819f-9303b0071122"/);
+ assert.match(card,/<video aria-hidden="true" muted playsinline preload="metadata" data-still-src="https:\/\/example.test\/cover.mp4#t=0.1"/);
+ assert.match(card,/A &amp; B/);assert.match(card,/&lt;script&gt;/);assert.doesNotMatch(card,/autoplay|data-blog-motion|<script>/);
+ const poster=renderBlogPost({...post,blog_layout:{...post.blog_layout,blocks:[...post.blog_layout.blocks,{type:'photo',alt:'Poster',url:'https://example.test/poster.png'}],hero:{index:0,poster:1}}},{thumbnail:true});assert.match(poster,/<img src="https:\/\/example.test\/poster.png"/);assert.doesNotMatch(poster,/<video/);
 });
