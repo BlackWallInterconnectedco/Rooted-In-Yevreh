@@ -65,7 +65,8 @@ export function normalizeBlogLayout(value){
  let hero=null;
  if(h&&typeof h==='object'&&Number.isSafeInteger(h.index)&&['photo','banner','video'].includes(blocks[h.index]?.type)){
   const fallback=Number.isSafeInteger(h.poster)&&['photo','banner'].includes(blocks[h.poster]?.type)&&h.poster!==h.index?h.poster:null;
-  hero={index:h.index,poster:fallback,ratio:Object.hasOwn(HERO_RATIOS,h.ratio)?h.ratio:'wide',
+  const posterAsset=blocks[h.index].type==='video'&&typeof h.posterAsset==='string'&&blogAssetPattern.test(h.posterAsset)&&blogAssetType(h.posterAsset,'photo')?h.posterAsset:null;
+  hero={index:h.index,poster:fallback,...(posterAsset?{posterAsset}:{}),ratio:Object.hasOwn(HERO_RATIOS,h.ratio)?h.ratio:'wide',
    align:Object.hasOwn(HERO_ALIGN,h.align)?h.align:'center',fit:h.fit==='contain'?'contain':'cover',
    frame:Object.hasOwn(HERO_FRAMES,h.frame)?h.frame:'none',kicker:txt(h.kicker,80),
    shade:h.shade==='soft'?'soft':'strong',credit:txt(h.credit,120)};
@@ -99,6 +100,23 @@ export function bindBlogGlassMotion(root,primary,mirror){
  signal.addEventListener('abort',stop,{once:true});
  if(!primary.paused&&primary.readyState>=3)start();
 }
+const posterBlock=(data,h)=>data.blocks[h?.poster]??(h?.posterAsset?{asset:h.posterAsset,alt:''}:null);
+export function captureBlogVideoStill(localURL,doc=globalThis.document,timeout=3200){
+ if(typeof localURL!=='string'||!localURL.startsWith('blob:')||typeof doc?.createElement!=='function')return Promise.resolve(null);
+ return new Promise(resolve=>{
+  const movie=doc.createElement('video');movie.muted=true;movie.playsInline=true;movie.preload='auto';
+  let finished=false;const finish=blob=>{if(finished)return;finished=true;clearTimeout(timer);movie.removeAttribute('src');movie.load();resolve(blob??null);};
+  const timer=setTimeout(()=>finish(null),timeout);
+  const draw=()=>{if(finished||!movie.videoWidth||!movie.videoHeight)return;try{
+   const frame=doc.createElement('canvas'),scale=Math.min(1,640/Math.max(movie.videoWidth,movie.videoHeight));
+   frame.width=Math.max(1,Math.round(movie.videoWidth*scale));frame.height=Math.max(1,Math.round(movie.videoHeight*scale));
+   frame.getContext('2d').drawImage(movie,0,0,frame.width,frame.height);frame.toBlob(finish,'image/jpeg',.80);
+  }catch{finish(null);}};
+  movie.addEventListener('loadeddata',()=>{try{const t=Number.isFinite(movie.duration)?Math.min(.12,movie.duration/2):0;if(t>0&&Math.abs(movie.currentTime-t)>.02)movie.currentTime=t;else draw();}catch{draw();}},{once:true});
+  movie.addEventListener('seeked',draw,{once:true});movie.addEventListener('error',()=>finish(null),{once:true});
+  movie.src=localURL;movie.load();
+ });
+}
 function renderHero(post,data,{email,href}){
  const template=blogTemplate(data.template);
  const starter=(!data.hero&&data.templateCover&&template?.art)?template:null;
@@ -106,7 +124,7 @@ function renderHero(post,data,{email,href}){
  if(!h)return '';
  const b=starter?{type:'photo',url:starter.art,alt:''}:data.blocks[h.index],video=b.type==='video';
  const safeVideo=video&&(b.asset||/\.(mp4|webm)$/i.test(new URL(b.url).pathname));
- const pic=video?(h.poster===null?null:data.blocks[h.poster]):b;
+ const pic=video?posterBlock(data,h):b;
  const pos=HERO_ALIGN[h.align],aspect=HERO_RATIOS[h.ratio],frame=HERO_FRAMES[h.frame];
  if(email){
   const source=mediaSource(pic);
@@ -145,7 +163,7 @@ function motionSignal(root){let control=motionControllers.get(root);if(!control)
 export function clearBlogMotion(root){motionControllers.get(root)?.abort();motionControllers.delete(root);}
 
 function renderBlogCard(post,data){
- const preset=blogTemplate(data.template),hero=data.hero,cover=data.blocks[hero?.index],poster=data.blocks[hero?.poster];
+ const preset=blogTemplate(data.template),hero=data.hero,cover=data.blocks[hero?.index],poster=posterBlock(data,hero);
  const video=cover?.type==='video'&&(cover.asset||/\.(mp4|webm)$/i.test(new URL(cover.url).pathname))?mediaSource(cover):null;
  const still=cover?.type==='video'?mediaSource(poster):cover?mediaSource(cover):(data.templateCover?preset?.art:null);
  const art=Boolean(still||video),dark=data.theme==='night',glass=data.glass&&art;
@@ -208,11 +226,10 @@ export function renderBlogPost(post,{email=false,href=null,thumbnail=false,immer
  const hero=renderHero(post,data,{email,href});
  const story='<div style="font-family:'+font+';'+text+'">'+hero+((email||!hero)?title:'')+storyBody+'</div>';
  if(!email&&(data.glass||immersive)&&hero){
-  const cover=data.blocks[data.hero?.index],poster=data.blocks[data.hero?.poster];
+  const cover=data.blocks[data.hero?.index],poster=posterBlock(data,data.hero);
   const still=cover?.type==='video'?mediaSource(poster):cover?mediaSource(cover):blogTemplate(data.template)?.art;
   const video=cover?.type==='video'&&(cover.asset||/\.(mp4|webm)$/i.test(new URL(cover.url).pathname))?mediaSource(cover):null;
-  const readerStill=still||(immersive&&video?(blogTemplate(data.template)?.art||'/rooted_in_purpose_blog_card.webp'):null);
-  const layer=renderBlogGlassBackdrop(readerStill,video,{sticky:true,primary:true,position:HERO_ALIGN[data.hero?.align],priority:immersive?priority:null});
+  const layer=renderBlogGlassBackdrop(still,video,{sticky:true,primary:true,position:HERO_ALIGN[data.hero?.align],priority:immersive?priority:null});
   if(layer){
    const alpha=writing.opacity===undefined?(dark?.70:.76):writing.opacity/100;
    const tint=data.glass?'rgba('+(dark?'12,28,52':'255,249,237')+','+alpha+')':surface,edge=writing.border==='line'?'border:1px solid rgba(218,188,122,.7);':writing.border==='none'?'border:0;':'';
