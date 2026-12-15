@@ -454,7 +454,8 @@ async function persistentEditor(){
   async function putBlogMedia(file,name){
     const data=await api(null,{action:'prepare_blog_upload',mime:file.type,size:file.size});
     const url=new URL(data.url);
-    if(url.origin!=='https://vepavlocemglitiwnlai.supabase.co'||!url.pathname.startsWith('/storage/v1/object/upload/sign/rooted-preview-blog-media/')||!url.searchParams.has('token'))throw Error('Private upload could not be verified.');
+    const target=studioScope==='client'?{origin:'https://lnrmepkyvhxordxmaohp.supabase.co',bucket:'rooted-client-blog-media'}:studioScope==='test'?{origin:'https://vepavlocemglitiwnlai.supabase.co',bucket:'rooted-preview-blog-media'}:null;
+    if(!target||typeof data.asset!=='string'||!/^([0-9a-f-]{36})\/([0-9a-f-]{36})\.(jpg|png|gif|webp|mp4|webm|mp3|ogg|wav|m4a)$/i.test(data.asset)||url.origin!==target.origin||url.pathname!=='/storage/v1/object/upload/sign/'+target.bucket+'/'+data.asset||!url.searchParams.has('token'))throw Error('Private upload could not be verified.');
     const payload=new FormData();payload.append('cacheControl','60');payload.append('',file,name||file.name||'upload');
     const upload=await fetch(url.href,{method:'PUT',headers:{'x-upsert':'false'},body:payload,credentials:'omit',redirect:'error'});
     if(!upload.ok)throw Error('Upload failed. Try a supported file of 20 MB or less.');
@@ -482,7 +483,7 @@ async function persistentEditor(){
     if(['photo','banner'].includes(next.type)&&!next.alt)next.alt=alt||(asCover?'Article cover':'Article photo');
     if(!item||asCover){const slot=replacing??layout.blocks.length;layout.blocks[slot]=next;if(asCover)layout.hero={...coverDefaults,ratio:layout.templateRatio||coverDefaults.ratio,...layout.hero,fit:'cover',index:slot,poster:null,posterAsset};}
     if(asCover){releaseLocalBackdrop();localBackdrop={...pendingBackdrop,asset:data.asset};pendingBackdrop=null;}
-   drawBlocks();describe(asCover?'Background added. Change the aspect ratio or upload a replacement anytime.':'Media added privately. Save draft to keep it.');
+   drawBlocks();describe(asCover?'Background uploaded privately. Save draft or Save changes to retain it.':'Media added privately. Save draft to keep it.');
    }catch(err){describe(err.message);}
    finally{field.value='';if(local){if(pendingBackdrop?.url===local){pendingBackdrop=null;if(run===generation)drawCanvas();}if(localBackdrop?.url!==local)URL.revokeObjectURL(local);}if(run===generation)setBusy(false);}
   }
