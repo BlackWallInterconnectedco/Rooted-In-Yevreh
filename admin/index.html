@@ -33,6 +33,19 @@ function open(tab){
 async function settings(){
  const run=generation;
  view.innerHTML='<h1>Settings &amp; access</h1><section class="panel"><h2>Your access</h2><p>'+ (role==='owner'?'Owner: manage the team, read protected visitor records, and approve test publication.':'Editor: create and edit your own drafts. Visitor records, team settings, and publishing are restricted.')+'</p><p class="note">Titles and departments do not grant permissions.</p></section><section class="panel"><h2>Publishing &amp; communications</h2><p>'+(memberPublishingAvailable?'Published content appears in the member library. '+(memberDeliveryAvailable?'Subscriber notifications are enabled.':'Subscriber notifications are not enabled.'):'Posts and scheduled releases are restricted. Subscriber delivery is off.')+'</p></section>'+(role==='owner'&&teamAvailable?'<section class="panel"><h2>Team management</h2><p class="note">Only verified Studio editors can be added. Revoking access preserves drafts. This does not send an invitation.</p><form id="teamForm"><label>Editor email<input name="email" type="email" maxlength="254" required></label><label>Title<input name="title" maxlength="80"></label><label>Department<input name="department" maxlength="80"></label><div class="stack"><button class="action" name="change" value="grant">Grant editor access</button><button class="secondary" name="change" value="update">Save title and department</button><button class="secondary" name="change" value="revoke">Revoke access</button></div></form><p id="teamStatus" role="status"></p><div id="teamRoster" aria-live="polite">Loading team…</div></section>':'');
+ const profilePanel=document.createElement('section');
+ profilePanel.className='panel';
+ profilePanel.innerHTML='<h2>My profile</h2><p>Update your personal Studio profile. Your sign-in email and access role are protected.</p><form id="profileForm"><label>Display name<input name="name" maxlength="100" required></label><label>Biography<textarea name="bio" maxlength="1000" rows="5"></textarea></label><label>Sign-in email<input name="email" type="email" readonly></label><label>Access role<input name="role" readonly></label><button type="submit" class="action" disabled>Save profile</button></form><p role="status" aria-live="polite" id="profileStatus">Loading profile…</p>';
+ view.insertBefore(profilePanel,view.children[1]||null);
+ const profileForm=profilePanel.querySelector('#profileForm'),profileStatus=profilePanel.querySelector('#profileStatus'),saveProfile=profileForm.querySelector('button');
+ function showProfile(profile){for(const key of ['name','bio','email','role'])profileForm.elements.namedItem(key).value=profile[key]||'';}
+ profileForm.addEventListener('submit',async event=>{
+  event.preventDefault();saveProfile.disabled=true;profileStatus.textContent='Saving…';
+  try{const {profile}=await api(null,{action:'update_profile',name:profileForm.elements.namedItem('name').value,bio:profileForm.elements.namedItem('bio').value});if(run!==generation)return;showProfile(profile);profileStatus.textContent='Profile saved.';}
+  catch(e){if(run===generation)profileStatus.textContent=e.message;}
+  finally{if(run===generation)saveProfile.disabled=false;}
+ });
+ api({tab:'profile'}).then(({profile})=>{if(run!==generation)return;showProfile(profile);profileStatus.textContent='';saveProfile.disabled=false;}).catch(e=>{if(run===generation)profileStatus.textContent=e.message;});
  const form=view.querySelector('#teamForm');if(!form)return;
  const status=view.querySelector('#teamStatus'),roster=view.querySelector('#teamRoster');
  const load=async()=>{
