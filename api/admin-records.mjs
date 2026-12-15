@@ -5,7 +5,8 @@ const PROJECT='https://lnrmepkyvhxordxmaohp.supabase.co';
 const ISOLATED_PROJECT='https://vepavlocemglitiwnlai.supabase.co';
 const ISOLATED_BRANCH='dev/admin-auth-isolated';
 const COOKIE='__Host-rooted-studio';
-const BLOG_BUCKET='rooted-preview-blog-media';
+const PREVIEW_BLOG_BUCKET='rooted-preview-blog-media';
+const CLIENT_BLOG_BUCKET='rooted-client-blog-media';
 const mediaTypes={'image/jpeg':'jpg','image/png':'png','image/gif':'gif','image/webp':'webp','video/mp4':'mp4','video/webm':'webm','audio/mpeg':'mp3','audio/ogg':'ogg','audio/wav':'wav','audio/mp4':'m4a'};
 const ownBlogAssets=(layout,user)=>layout.blocks.every(b=>!b.asset||b.asset.startsWith(user.id+'/'))&&(!layout.hero?.posterAsset||layout.hero.posterAsset.startsWith(user.id+'/'));
 const TABS={
@@ -34,7 +35,7 @@ function getConfig(env,req){
  const key=isolated?env.ROOTED_PREVIEW_PUBLISHABLE_KEY:env.ROOTED_ADMIN_PUBLISHABLE_KEY;
  const ids=((isolated?env.ROOTED_PREVIEW_USER_IDS:env.ROOTED_ADMIN_USER_IDS)||'').split(',').map(s=>s.trim()).filter(Boolean);
  if(env.ROOTED_ADMIN_ENABLED!=='true'||(!client&&(env.VERCEL_ENV!=='preview'||(!isolated&&env.VERCEL_GIT_COMMIT_REF!=='dev/admin-dashboard-v1')))||(isolated?env.ROOTED_PREVIEW_AUTH_URL:env.SUPABASE_URL)?.replace(/\/$/,'')!==project||!key?.startsWith('sb_publishable_')||!ids.length||!ids.every(id=>UUID.test(id)))return null;
- return {key,ids,project,isolated,client,team:isolated||client};
+ return {key,ids,project,isolated,client,team:isolated||client,mediaBucket:isolated?PREVIEW_BLOG_BUCKET:client?CLIENT_BLOG_BUCKET:null};
 }
 function allowed(user,cfg){return !!(user&&UUID.test(user.id)&&user.email_confirmed_at&&!user.is_anonymous&&['owner','support'].includes(user.app_metadata?.rooted_admin_role));}
 function tokenFrom(req){const cookies=(req.headers.cookie||'').split(';').map(s=>s.trim()).filter(s=>s.startsWith(COOKIE+'='));if(cookies.length!==1)return null;const token=cookies[0].slice(COOKIE.length+1);return token.length<3800&&jwt.test(token)?token:null;}
@@ -104,10 +105,10 @@ export function createHandler({env=process.env,request=fetch,now=Date.now}={}){
      return reply(200,{ok:true,result:await r.json()});
     }
     if(b.action==='prepare_blog_upload'){
-     if(!cfg.isolated)return reply(404,{ok:false});
+     if(!cfg.mediaBucket)return reply(404,{ok:false,error:'Private media uploads are unavailable here.'});
      const token=tokenFrom(req),user=await authorized(token);if(!user)return reply(401,{ok:false,error:'Sign in required.'});
      if(typeof b.mime!=='string'||!Object.hasOwn(mediaTypes,b.mime)||!Number.isSafeInteger(b.size)||b.size<1||b.size>20971520)return reply(400,{ok:false,error:'Choose a supported file up to 20 MB.'});
-     const asset=user.id+'/'+randomUUID()+'.'+mediaTypes[b.mime],path='/object/upload/sign/'+BLOG_BUCKET+'/'+asset;
+     const asset=user.id+'/'+randomUUID()+'.'+mediaTypes[b.mime],path='/object/upload/sign/'+cfg.mediaBucket+'/'+asset;
      const r=await call('/storage/v1'+path,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','x-upsert':'false'},body:'{}'});
      if(!r.ok)return reply(503,{ok:false,error:'Could not prepare a private upload.'});
      const data=await r.json();
@@ -227,8 +228,9 @@ export function createHandler({env=process.env,request=fetch,now=Date.now}={}){
     const rows=await r.json();return Array.isArray(rows)?reply(200,{ok:true,rows}):reply(503,{ok:false});
    }
    if(tab==='blog_media'){
-    if(!cfg.isolated||typeof req.query?.asset!=='string'||!blogAssetPattern.test(req.query.asset))return reply(404,{ok:false});
-    const path='/object/sign/'+BLOG_BUCKET+'/'+req.query.asset;
+    if(!cfg.mediaBucket||typeof req.query?.asset!=='string'||!blogAssetPattern.test(req.query.asset))return reply(404,{ok:false});
+    if(cfg.client&&!req.query.asset.startsWith(user.id+'/'))return reply(404,{ok:false});
+    const path='/object/sign/'+cfg.mediaBucket+'/'+req.query.asset;
     const r=await call('/storage/v1'+path,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({expiresIn:60})});
     if(!r.ok)return reply(404,{ok:false});
     const data=await r.json(),sign=data.signedURL??data.signedUrl;
