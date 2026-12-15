@@ -86,6 +86,32 @@ export function createHandler({env=process.env,request=fetch,now=Date.now}={}){
      if(await r.json()!==true)return reply(409,{ok:false,error:'Use a verified Studio editor account first. Owner accounts cannot be changed here.'});
      return reply(200,{ok:true});
     }
+    if(b.action==='moderate_member_comment'){
+     if(!cfg.client||(env.ROOTED_MEMBER_ENABLED!=='true'||env.ROOTED_MEMBER_PUBLISHING!=='true'))return reply(404,{ok:false});
+     const token=tokenFrom(req),user=await authorized(token);
+     if(!user)return reply(401,{ok:false,error:'Sign in required.'});
+     if(!UUID.test(b.id||'')||!['approved','rejected'].includes(b.decision))return reply(400,{ok:false});
+     const r=await rpc('rooted_moderate_comment',token,{p_comment:b.id,p_decision:b.decision});
+     if(!r.ok||await r.json()!==true)return reply(409,{ok:false,error:'Comment change could not be saved.'});
+     return reply(200,{ok:true});
+    }
+    if(b.action==='review_member_post'||b.action==='confirm_member_post'){
+     if(!cfg.client||(env.ROOTED_MEMBER_ENABLED!=='true'||env.ROOTED_MEMBER_PUBLISHING!=='true'))return reply(404,{ok:false,error:'Member publishing is unavailable.'});
+     const token=tokenFrom(req),user=await authorized(token);
+     if(!user)return reply(401,{ok:false,error:'Sign in required.'});
+     if(user.app_metadata.rooted_admin_role!=='owner')return reply(403,{ok:false,error:'Owner access required.'});
+     let name,pars;
+     if(b.action==='review_member_post'){
+      if(!UUID.test(b.id||'')||!Number.isSafeInteger(b.revision)||b.revision<1||!['publish','withdraw'].includes(b.change)||(b.publishAt!=null&&(typeof b.publishAt!=='string'||!Number.isFinite(Date.parse(b.publishAt)))))return reply(400,{ok:false,error:'Choose a saved post and valid schedule.'});
+      name='rooted_member_review';pars={p_post:b.id,p_revision:b.revision,p_action:b.change,p_publish_at:b.publishAt??null};
+     }else{
+      if(!UUID.test(b.review||'')||b.confirm!==true)return reply(400,{ok:false,error:'Review and confirm before publishing.'});
+      name='rooted_member_confirm';pars={p_review:b.review,p_confirm:true};
+     }
+     const r=await rpc(name,token,pars);
+     if(!r.ok){const e=await r.json().catch(()=>({}));return reply(e.code==='40001'?409:e.code==='22023'?422:e.code==='42501'?403:503,{ok:false,error:e.code==='22023'?'Check your publication media, content and schedule.':e.code==='40001'?'The draft or review changed. Open a fresh review.':'Publication could not be confirmed.'});}
+     return reply(200,{ok:true,result:await r.json()});
+    }
     if(b.action==='review_site_article'||b.action==='confirm_site_article'){
      if(!cfg.client||env.ROOTED_STUDIO_PUBLIC_BLOG!=='true')return reply(404,{ok:false,error:'Public publishing is not enabled.'});
      const token=tokenFrom(req),user=await authorized(token);
@@ -212,7 +238,14 @@ export function createHandler({env=process.env,request=fetch,now=Date.now}={}){
    const token=tokenFrom(req),user=await authorized(token);
    if(!user)return reply(401,{ok:false,error:'Sign in required.'});
    const tab=req.query?.tab;
-   if(tab==='session')return reply(200,{ok:true,role:user.app_metadata.rooted_admin_role,scope:cfg.isolated?'test':cfg.client?'client':'admin-preview',team:cfg.team,publicBlog:cfg.client&&env.ROOTED_STUDIO_PUBLIC_BLOG==='true'});
+   if(tab==='session')return reply(200,{ok:true,role:user.app_metadata.rooted_admin_role,scope:cfg.isolated?'test':cfg.client?'client':'admin-preview',team:cfg.team,publicBlog:cfg.client&&env.ROOTED_STUDIO_PUBLIC_BLOG==='true',memberPublishing:cfg.client&&(env.ROOTED_MEMBER_ENABLED==='true'&&env.ROOTED_MEMBER_PUBLISHING==='true'),memberDelivery:cfg.client&&(env.ROOTED_MEMBER_ENABLED==='true'&&env.ROOTED_MEMBER_PUBLISHING==='true')&&env.ROOTED_MEMBER_EMAIL_ENABLED==='true'});
+   if(tab==='member_publications'||tab==='member_comments'){
+    if(!cfg.client||(env.ROOTED_MEMBER_ENABLED!=='true'||env.ROOTED_MEMBER_PUBLISHING!=='true'))return reply(404,{ok:false});
+    if(tab==='member_publications'&&user.app_metadata.rooted_admin_role!=='owner')return reply(403,{ok:false,error:'Owner access required.'});
+    const r=await rpc(tab==='member_publications'?'rooted_member_owner_posts':'rooted_comment_queue',token);
+    const rows=r.ok?await r.json():null;
+    return Array.isArray(rows)?reply(200,{ok:true,rows}):reply(503,{ok:false,error:'Member records unavailable.'});
+   }
    if(tab==='site_publications'){
     if(!cfg.client||env.ROOTED_STUDIO_PUBLIC_BLOG!=='true')return reply(404,{ok:false});
     if(user.app_metadata.rooted_admin_role!=='owner')return reply(403,{ok:false,error:'Owner access required.'});
@@ -256,8 +289,8 @@ export function createHandler({env=process.env,request=fetch,now=Date.now}={}){
    }
    if(tab==='drafts'){
     const kind=req.query?.kind;if(!KINDS.has(kind))return reply(400,{ok:false});
-    const lifecycle=(cfg.isolated||cfg.client)&&kind==='blog';
-    const r=await call('/rest/v1/studio_drafts?select=id,kind,title,body,media_url,created_at'+(lifecycle?',revision,blog_layout':'')+'&kind=eq.'+kind+(lifecycle?'&archived_at=is.null'+(cfg.isolated?'&published_at=is.null':''):'')+'&order=created_at.desc,id.desc&limit=50',{headers:{Authorization:'Bearer '+token}});
+    const lifecycle=(cfg.isolated||cfg.client)&&kind==='blog',memberDraft=cfg.client&&(env.ROOTED_MEMBER_ENABLED==='true'&&env.ROOTED_MEMBER_PUBLISHING==='true')&&['blog','video','podcast'].includes(kind);
+    const r=await call('/rest/v1/studio_drafts?select=id,kind,title,body,media_url,created_at'+(lifecycle||memberDraft?',revision,blog_layout':'')+'&kind=eq.'+kind+(lifecycle||memberDraft?'&archived_at=is.null'+(cfg.isolated?'&published_at=is.null':''):'')+'&order=created_at.desc,id.desc&limit=50',{headers:{Authorization:'Bearer '+token}});
     if(!r.ok)return reply(503,{ok:false,error:'Drafts unavailable.'});
     const rows=await r.json();return Array.isArray(rows)?reply(200,{ok:true,rows}):reply(503,{ok:false});
    }
