@@ -73,6 +73,19 @@ export function createHandler({env=process.env,request=fetch,now=Date.now}={}){
      return reply(200,{ok:true});
     }
 
+    if(b.action==='update_profile'){
+     const token=tokenFrom(req),user=await authorized(token);
+     if(!user)return reply(401,{ok:false,error:'Sign in required.'});
+     const name=typeof b.name==='string'?b.name.trim():null,bio=typeof b.bio==='string'?b.bio.trim():null;
+     if(name===null||name.length<1||name.length>100||bio===null||bio.length>1000||/[\x00-\x1f\x7f]/.test(name)||/[\x00]/.test(bio))
+      return reply(400,{ok:false,error:'Enter a display name and a biography of up to 1,000 characters.'});
+     const r=await call('/auth/v1/user',{method:'PUT',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({data:{rooted_display_name:name,rooted_bio:bio}})});
+     if(!r.ok)return reply(503,{ok:false,error:'Profile could not be saved.'});
+     const updated=await r.json();
+     if(updated.id!==user.id||updated.user_metadata?.rooted_display_name!==name||updated.user_metadata?.rooted_bio!==bio)return reply(503,{ok:false,error:'Profile update could not be verified.'});
+     return reply(200,{ok:true,profile:{name,bio,email:user.email,role:user.app_metadata.rooted_admin_role}});
+    }
+
     if(b.action==='manage_team'){
      if(!cfg.team)return reply(404,{ok:false});
      const token=tokenFrom(req),user=await authorized(token);
@@ -238,6 +251,7 @@ export function createHandler({env=process.env,request=fetch,now=Date.now}={}){
    const token=tokenFrom(req),user=await authorized(token);
    if(!user)return reply(401,{ok:false,error:'Sign in required.'});
    const tab=req.query?.tab;
+   if(tab==='profile')return reply(200,{ok:true,profile:{name:typeof user.user_metadata?.rooted_display_name==='string'?user.user_metadata.rooted_display_name:'',bio:typeof user.user_metadata?.rooted_bio==='string'?user.user_metadata.rooted_bio:'',email:user.email,role:user.app_metadata.rooted_admin_role}});
    if(tab==='session')return reply(200,{ok:true,role:user.app_metadata.rooted_admin_role,scope:cfg.isolated?'test':cfg.client?'client':'admin-preview',team:cfg.team,publicBlog:cfg.client&&env.ROOTED_STUDIO_PUBLIC_BLOG==='true',memberPublishing:cfg.client&&(env.ROOTED_MEMBER_ENABLED==='true'&&env.ROOTED_MEMBER_PUBLISHING==='true'),memberDelivery:cfg.client&&(env.ROOTED_MEMBER_ENABLED==='true'&&env.ROOTED_MEMBER_PUBLISHING==='true')&&env.ROOTED_MEMBER_EMAIL_ENABLED==='true'});
    if(tab==='member_publications'||tab==='member_comments'){
     if(!cfg.client||(env.ROOTED_MEMBER_ENABLED!=='true'||env.ROOTED_MEMBER_PUBLISHING!=='true'))return reply(404,{ok:false});
