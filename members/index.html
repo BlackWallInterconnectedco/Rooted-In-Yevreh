@@ -2,8 +2,44 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Members | Rooted in Yevreh</title><link rel="icon" href="/favicon.ico"><link rel="stylesheet" href="/assets/member-library.css"></head>
 <body><header class="top"><a href="/" aria-label="Rooted in Yevreh home"><img src="/gold_tree_and_rooted_in_yevreh_logo.webp" alt="Rooted in Yevreh"></a><span class="tagline">He Will Create</span><nav><a href="/">Home</a><a href="/#subscribe">Subscribe</a><button id="logout" hidden>Sign out</button></nav></header>
 <main><section class="hero"><p class="eyebrow">Exclusive access for subscribers</p><h1>Let's grow together.</h1><p>Reflections, conversations and creative expressions rooted in faith.</p></section>
-<section class="panel" id="signin"><h2>Member access</h2><p>Enter your subscribed email address. We'll send a secure, single-use sign-in link. No password needed.</p><form id="login"><label for="email">Email address</label><div class="formline"><input id="email" type="email" maxlength="254" autocomplete="email" required><button type="submit">Send sign-in link</button></div></form><p id="login-status" role="status"></p><p>Not yet subscribed? <a href="/#subscribe">Join our community.</a></p></section>
-<section class="panel" id="exchange" hidden><h2>Continue to Rooted in Yevreh</h2><p>Confirm to securely sign in to your member account.</p><button id="exchange-button">Continue securely</button><p id="exchange-status" role="status"></p></section>
+<section class="panel" id="signin">
+  <h2>Member sign in</h2>
+  <p>Welcome back. Sign in with your subscribed email and password.</p>
+  <form id="login">
+    <label for="email">Email address</label>
+    <input id="email" type="email" maxlength="254" autocomplete="username" required>
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" maxlength="128" required>
+    <button type="submit">Sign in</button>
+  </form>
+  <p><button type="button" id="show-setup">Create account / Forgot password?</button></p>
+  <p id="login-status" role="status"></p>
+  <p>Not yet subscribed? <a href="/#subscribe">Join our community.</a></p>
+</section>
+<section class="panel" id="request-setup" hidden>
+  <h2>Create or recover your member account</h2>
+  <p>Enter your subscribed email address. We'll send a secure link to set or reset your password.</p>
+  <form id="setup-request">
+    <label for="setup-email">Email address</label>
+    <input id="setup-email" type="email" maxlength="254" autocomplete="email" required>
+    <button type="submit">Send secure link</button>
+  </form>
+  <p id="setup-status" role="status"></p>
+  <button type="button" id="back-login">Back to sign in</button>
+</section>
+<section class="panel" id="exchange" hidden>
+  <h2>Set your member password</h2>
+  <p>Choose a password with at least 12 characters.</p>
+  <form id="password-setup">
+    <label for="new-password">New password</label>
+    <input id="new-password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
+    <label for="confirm-password">Confirm password</label>
+    <input id="confirm-password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
+    <button type="submit">Save password</button>
+  </form>
+  <p id="exchange-status" role="status"></p>
+  <button type="button" id="cancel-setup">Back to sign in</button>
+</section>
 <div id="member-status" role="status" aria-live="polite"></div>
 <section id="library"><div class="section-head"><div><p class="eyebrow">The collection</p><h2>Rooted in Yevreh</h2></div><div class="filters" aria-label="Content categories"><button data-filter="all" aria-pressed="true">All</button><button data-filter="blog" aria-pressed="false">Rooted Blog</button><button data-filter="podcast" aria-pressed="false">Podcast</button><button data-filter="video" aria-pressed="false">Videos &amp; Vlogs</button></div></div><div id="cards" class="cards" aria-live="polite"></div></section>
 <section class="panel" id="reader" hidden><a href="/members/" class="back">Back to collection</a><p class="eyebrow" id="reader-kind"></p><h2 id="reader-title"></h2><div id="reader-body"></div><div id="reader-media"></div><section id="comments" hidden><hr><h2>Let's talk</h2><p>Share thoughtful reflections, encouragement and respectful differences of opinion.</p><details open><summary>Community guidelines</summary><ul><li>Speak with kindness and respect.</li><li>Disagree with ideas without attacking people.</li><li>No harassment, hate, threats or discrimination.</li><li>Protect personal privacy. No spam or unauthorized advertising.</li><li>Comments are reviewed before they appear.</li></ul></details><div id="comment-list" aria-live="polite"></div><form id="comment-form"><label for="display-name">Display name</label><input id="display-name" maxlength="80" required><label for="comment-body">Your comment</label><textarea id="comment-body" maxlength="2000" rows="4" required></textarea><label class="check"><input type="checkbox" id="rules" required>I agree to the community guidelines.</label><button type="submit">Submit comment</button><p id="comment-status" role="status"></p></form></section></section>
