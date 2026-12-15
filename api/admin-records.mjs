@@ -73,6 +73,26 @@ export function createHandler({env=process.env,request=fetch,now=Date.now}={}){
      return reply(200,{ok:true});
     }
 
+    if(b.action==='update_profile_photo'){
+     const token=tokenFrom(req),user=await authorized(token);
+     if(!user)return reply(401,{ok:false,error:'Sign in required.'});
+     if(!cfg.mediaBucket)return reply(404,{ok:false,error:'Profile photos are unavailable here.'});
+     const asset=b.asset;
+     if(asset!==null){
+      if(typeof asset!=='string'||!blogAssetPattern.test(asset)||!asset.startsWith(user.id+'/')||!/\.(jpg|png|webp)$/i.test(asset))
+       return reply(400,{ok:false,error:'Choose your own uploaded image.'});
+      const info=await call('/storage/v1/object/info/authenticated/'+cfg.mediaBucket+'/'+asset,{headers:{Authorization:'Bearer '+token}});
+      if(!info.ok)return reply(400,{ok:false,error:'The uploaded photo could not be found.'});
+      const data=await info.json(),mime=data.contentType??data.metadata?.mimetype,size=Number(data.size??data.metadata?.size);
+      if(!['image/jpeg','image/png','image/webp'].includes(mime)||!Number.isSafeInteger(size)||size<1||size>2097152)
+       return reply(400,{ok:false,error:'Choose a JPEG, PNG or WebP image up to 2 MB.'});
+     }
+     const r=await call('/auth/v1/user',{method:'PUT',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({data:{rooted_profile_photo:asset}})});
+     if(!r.ok)return reply(503,{ok:false,error:'Photo could not be saved.'});
+     const updated=await r.json();
+     if(updated.id!==user.id||(updated.user_metadata?.rooted_profile_photo??null)!==asset)return reply(503,{ok:false,error:'Photo update could not be verified.'});
+     return reply(200,{ok:true,photo:asset?'/api/admin-records?tab=profile_photo&v='+encodeURIComponent(asset.split('/').pop()):null});
+    }
     if(b.action==='update_profile'){
      const token=tokenFrom(req),user=await authorized(token);
      if(!user)return reply(401,{ok:false,error:'Sign in required.'});
@@ -251,7 +271,20 @@ export function createHandler({env=process.env,request=fetch,now=Date.now}={}){
    const token=tokenFrom(req),user=await authorized(token);
    if(!user)return reply(401,{ok:false,error:'Sign in required.'});
    const tab=req.query?.tab;
-   if(tab==='profile')return reply(200,{ok:true,profile:{name:typeof user.user_metadata?.rooted_display_name==='string'?user.user_metadata.rooted_display_name:'',bio:typeof user.user_metadata?.rooted_bio==='string'?user.user_metadata.rooted_bio:'',email:user.email,role:user.app_metadata.rooted_admin_role}});
+   const photoAsset=user.user_metadata?.rooted_profile_photo;
+   const validPhoto=typeof photoAsset==='string'&&blogAssetPattern.test(photoAsset)&&photoAsset.startsWith(user.id+'/')&&/\.(jpg|png|webp)$/i.test(photoAsset);
+   if(tab==='profile_photo'){
+    if(!cfg.mediaBucket||!validPhoto)return reply(404,{ok:false});
+    const path='/object/sign/'+cfg.mediaBucket+'/'+photoAsset;
+    const r=await call('/storage/v1'+path,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({expiresIn:60})});
+    if(!r.ok)return reply(404,{ok:false});
+    const data=await r.json(),sign=data.signedURL??data.signedUrl;
+    if(typeof sign!=='string'||!sign.startsWith(path+'?'))return reply(404,{ok:false});
+    const url=new URL(cfg.project+'/storage/v1'+sign);
+    if(url.origin!==cfg.project||url.pathname!=='/storage/v1'+path||!url.searchParams.has('token'))return reply(404,{ok:false});
+    res.setHeader('Location',url.href);res.setHeader('Referrer-Policy','no-referrer');res.status(302);return res.end();
+   }
+   if(tab==='profile')return reply(200,{ok:true,profile:{name:typeof user.user_metadata?.rooted_display_name==='string'?user.user_metadata.rooted_display_name:'',bio:typeof user.user_metadata?.rooted_bio==='string'?user.user_metadata.rooted_bio:'',photo:validPhoto?'/api/admin-records?tab=profile_photo&v='+encodeURIComponent(photoAsset.split('/').pop()):null,email:user.email,role:user.app_metadata.rooted_admin_role}});
    if(tab==='session')return reply(200,{ok:true,role:user.app_metadata.rooted_admin_role,scope:cfg.isolated?'test':cfg.client?'client':'admin-preview',team:cfg.team,publicBlog:cfg.client&&env.ROOTED_STUDIO_PUBLIC_BLOG==='true',memberPublishing:cfg.client&&(env.ROOTED_MEMBER_ENABLED==='true'&&env.ROOTED_MEMBER_PUBLISHING==='true'),memberDelivery:cfg.client&&(env.ROOTED_MEMBER_ENABLED==='true'&&env.ROOTED_MEMBER_PUBLISHING==='true')&&env.ROOTED_MEMBER_EMAIL_ENABLED==='true'});
    if(tab==='member_publications'||tab==='member_comments'){
     if(!cfg.client||(env.ROOTED_MEMBER_ENABLED!=='true'||env.ROOTED_MEMBER_PUBLISHING!=='true'))return reply(404,{ok:false});
