@@ -16,23 +16,23 @@
 import {newsletterExample,newsletterPreview} from '/assets/newsletter-preview.mjs';
 import {editorialTimeZone,reviewSchedule,scheduleLabel} from '/assets/editorial-schedule.mjs';
 import {captureBlogVideoStill,normalizeBlogLayout,blogWritingColors,renderBlogPost,bindBlogMotion,clearBlogMotion,bindBlogGlassMotion,renderBlogGlassBackdrop,BLOG_TEMPLATES,blogTemplate,blogTemplateDefaults,storyParagraphs,storyPositionAt} from "/assets/blog-layout.mjs";
-const tabs=['Overview','Meetings','Messages','Subscribers','Creator Studio','Publishing','Communications','Settings'];
+const tabs=['Overview','Meetings','Messages','Subscribers','Creator Studio','Publishing','Comments','Communications','Settings'];
 const creatorTabs=new Set(['Creator Studio','Videos','Podcast','Website profile']);
 const visitorTabs=new Set(['Meetings','Messages','Subscribers']);
 const ownerTabs=new Set([...visitorTabs,'Publishing','Communications']);
 const draftTabs=creatorTabs;
-let active='Overview',live=false,role=null,studioScope='test',teamAvailable=false,publicBlogAvailable=false,generation=0,sessionEpoch=0,logoutUnconfirmed=false;const nav=document.querySelector('#nav'),view=document.querySelector('#view'),notice=document.querySelector('#notice');
+let active='Overview',live=false,role=null,studioScope='test',teamAvailable=false,publicBlogAvailable=false,memberPublishingAvailable=false,memberDeliveryAvailable=false,generation=0,sessionEpoch=0,logoutUnconfirmed=false;const nav=document.querySelector('#nav'),view=document.querySelector('#view'),notice=document.querySelector('#notice');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const button=(label,tab)=>'<button class="secondary" data-go="'+esc(tab)+'">'+esc(label)+'</button>';
 function open(tab){
  if(tab==='Blog')tab='Creator Studio';
  if(!live||(!tabs.includes(tab)&&!creatorTabs.has(tab))||(role!=='owner'&&ownerTabs.has(tab)))return;
  generation++;active=tab;notice.textContent='';nav.hidden=false;
- nav.innerHTML=tabs.filter(t=>(t!=='Publishing'||publicBlogAvailable)&&(role==='owner'||!ownerTabs.has(t))).map(t=>'<button data-go="'+t+'" '+(t===tab||t==='Creator Studio'&&creatorTabs.has(tab)?'aria-current="page"':'')+'>'+t+'</button>').join('');render();
+ nav.innerHTML=tabs.filter(t=>(t!=='Publishing'||publicBlogAvailable||memberPublishingAvailable)&&(t!=='Comments'||memberPublishingAvailable)&&(role==='owner'||!ownerTabs.has(t))).map(t=>'<button data-go="'+t+'" '+(t===tab||t==='Creator Studio'&&creatorTabs.has(tab)?'aria-current="page"':'')+'>'+t+'</button>').join('');render();
 }
 async function settings(){
  const run=generation;
- view.innerHTML='<h1>Settings &amp; access</h1><section class="panel"><h2>Your access</h2><p>'+ (role==='owner'?'Owner: manage the team, read protected visitor records, and approve test publication.':'Editor: create and edit your own drafts. Visitor records, team settings, and publishing are restricted.')+'</p><p class="note">Titles and departments do not grant permissions.</p></section><section class="panel"><h2>Publishing &amp; communications</h2><p>Posts and scheduled releases go to the protected test blog only. Email previews and manual social sharing are available. Subscriber delivery is off.</p></section>'+(role==='owner'&&teamAvailable?'<section class="panel"><h2>Team management</h2><p class="note">Only verified Studio editors can be added. Revoking access preserves drafts. This does not send an invitation.</p><form id="teamForm"><label>Editor email<input name="email" type="email" maxlength="254" required></label><label>Title<input name="title" maxlength="80"></label><label>Department<input name="department" maxlength="80"></label><div class="stack"><button class="action" name="change" value="grant">Grant editor access</button><button class="secondary" name="change" value="update">Save title and department</button><button class="secondary" name="change" value="revoke">Revoke access</button></div></form><p id="teamStatus" role="status"></p><div id="teamRoster" aria-live="polite">Loading team…</div></section>':'');
+ view.innerHTML='<h1>Settings &amp; access</h1><section class="panel"><h2>Your access</h2><p>'+ (role==='owner'?'Owner: manage the team, read protected visitor records, and approve test publication.':'Editor: create and edit your own drafts. Visitor records, team settings, and publishing are restricted.')+'</p><p class="note">Titles and departments do not grant permissions.</p></section><section class="panel"><h2>Publishing &amp; communications</h2><p>'+(memberPublishingAvailable?'Published content appears in the member library. '+(memberDeliveryAvailable?'Subscriber notifications are enabled.':'Subscriber notifications are not enabled.'):'Posts and scheduled releases are restricted. Subscriber delivery is off.')+'</p></section>'+(role==='owner'&&teamAvailable?'<section class="panel"><h2>Team management</h2><p class="note">Only verified Studio editors can be added. Revoking access preserves drafts. This does not send an invitation.</p><form id="teamForm"><label>Editor email<input name="email" type="email" maxlength="254" required></label><label>Title<input name="title" maxlength="80"></label><label>Department<input name="department" maxlength="80"></label><div class="stack"><button class="action" name="change" value="grant">Grant editor access</button><button class="secondary" name="change" value="update">Save title and department</button><button class="secondary" name="change" value="revoke">Revoke access</button></div></form><p id="teamStatus" role="status"></p><div id="teamRoster" aria-live="polite">Loading team…</div></section>':'');
  const form=view.querySelector('#teamForm');if(!form)return;
  const status=view.querySelector('#teamStatus'),roster=view.querySelector('#teamRoster');
  const load=async()=>{
@@ -54,21 +54,21 @@ async function settings(){
  await load();
 }
 async function publications(){
- const run=generation;
- view.innerHTML='<h1>Website publishing</h1><section class="panel"><p>Review the exact article before it goes to the public blog. This never sends subscriber emails.</p><form id="publicReviewForm"><label>Action<select name="change"><option value="publish">Publish or update a saved article</option><option value="withdraw">Remove a published or scheduled article</option></select></label><label>Article<select name="article" required></select></label><label id="publicDateLabel">Schedule for (optional, device time: <span id="publicationZone"></span>)<input type="datetime-local" name="date"></label><button class="secondary">Review article</button></form><p id="publicStatus" role="status"></p><div id="publicReviewed"></div></section>';
+ const run=generation,unified=memberPublishingAvailable,delivery=unified&&memberDeliveryAvailable,publicationTab=unified?'member_publications':'site_publications';
+ view.innerHTML='<h1>Website publishing</h1><section class="panel"><p>'+(unified?'Review a saved blog, podcast or video before publishing to the member library. '+(delivery?'New publications are queued for subscriber email delivery.':'Subscriber email distribution is not enabled.'):'Review the exact article before it goes to the public blog. This never sends subscriber emails.')+'</p><form id="publicReviewForm"><label>Action<select name="change"><option value="publish">Publish or update saved content</option><option value="withdraw">Remove published or scheduled content</option></select></label><label>Content<select name="article" required></select></label><label id="publicDateLabel">Schedule for (optional, device time: <span id="publicationZone"></span>)<input type="datetime-local" name="date"></label><button class="secondary">Review content</button></form><p id="publicStatus" role="status"></p><div id="publicReviewed"></div></section>';
  const form=view.querySelector('#publicReviewForm'),status=view.querySelector('#publicStatus'),panel=view.querySelector('#publicReviewed');
  const mode=form.elements.change,article=form.elements.article,date=form.elements.date,reviewButton=form.querySelector('button');
  view.querySelector('#publicationZone').textContent=editorialTimeZone();
  let choices=[],drafts=[],posted=[];
  const load=()=>{choices=mode.value==='publish'?drafts:posted;
-  article.innerHTML=choices.map((p,i)=>'<option value="'+i+'">'+esc(p.title)+'</option>').join('');
+  article.innerHTML=choices.map((p,i)=>'<option value="'+i+'">'+esc((unified?({blog:'Blog',video:'Video',podcast:'Podcast'}[p.kind]||'Content')+' · ':'')+p.title)+'</option>').join('');
   view.querySelector('#publicDateLabel').hidden=mode.value!=='publish';
   reviewButton.disabled=!choices.length;panel.replaceChildren();};
  mode.onchange=load;article.onchange=()=>panel.replaceChildren();date.onchange=article.onchange;
  reviewButton.disabled=true;
  try{
-  const [d,p]=await Promise.all([api({tab:'drafts',kind:'blog'}),api({tab:'site_publications'})]);
-  if(run!==generation)return;drafts=d.rows;posted=p.rows;load();
+  const results=await Promise.all([...(unified?['blog','video','podcast']:['blog']).map(kind=>api({tab:'drafts',kind})),api({tab:publicationTab})]);
+  if(run!==generation)return;posted=results.pop().rows;drafts=results.flatMap(r=>r.rows);load();
  }catch(err){if(run===generation)status.textContent=err.message;return;}
  form.onsubmit=async e=>{
   e.preventDefault();const choice=choices[Number(article.value)],change=mode.value;if(!choice||reviewButton.disabled)return;
@@ -77,27 +77,34 @@ async function publications(){
   if(when?.error){status.textContent=when.error;return;}
   const revision=choice.revision;reviewButton.disabled=true;panel.replaceChildren();
   try{
-   const {result}=await api(null,{action:'review_site_article',id:choice.id,revision,change,publishAt:when?.iso??null});
+   const {result}=await api(null,{action:unified?'review_member_post':'review_site_article',id:choice.id,revision,change,publishAt:when?.iso??null});
    if(run!==generation)return;
    if(choices[Number(article.value)]?.id!==choice.id||mode.value!==change||(change==='publish'&&date.value!==entered))return;
    if(when&&Date.parse(result.requested_at)!==Date.parse(when.iso)){status.textContent='The scheduled time did not match. Review it again.';return;}
    const confirmButton=document.createElement('button');confirmButton.type='button';confirmButton.className='action';confirmButton.textContent=change==='withdraw'?'Confirm removal':when?'Confirm schedule':'Confirm publication';
    panel.append(confirmButton);
-   const articlePreview=document.createElement('div');articlePreview.innerHTML=renderBlogPost(result,{immersive:true});
+   const articlePreview=document.createElement('div');if(!unified||result.kind==='blog'){articlePreview.innerHTML=renderBlogPost(result,{immersive:true});}else{const h=document.createElement('h2'),p=document.createElement('p'),m=document.createElement('p');h.textContent=result.title;p.textContent=result.body;p.style.whiteSpace='pre-wrap';m.textContent=result.media_url?'Media: '+result.media_url:'No media URL attached.';articlePreview.append(h,p,m);}
    panel.append(articlePreview);
-   status.textContent=when?'Review for '+when.label+'. No email will be sent.':'Review only. Nothing has changed on the public site.';
+   status.textContent=when?'Review for '+when.label+'.':'Review only. Nothing has been published.';
    confirmButton.onclick=async()=>{
-    if(confirmButton.disabled||!window.confirm((when?'Schedule for '+when.label+' on rootedinyevreh.com?':'Confirm this change on rootedinyevreh.com?')+' No subscriber email will be sent.'))return;
+    if(confirmButton.disabled||!window.confirm((when?'Schedule for '+when.label+' on rootedinyevreh.com?':'Confirm this change on rootedinyevreh.com?')+(delivery&&change==='publish'?' New content will be eligible for subscriber notifications.':' No subscriber email will be sent by this action.')))return;
     confirmButton.disabled=true;
     try{
-     const {result:receipt}=await api(null,{action:'confirm_site_article',review:result.review_id,confirm:true});if(run!==generation)return;
-     panel.replaceChildren();status.textContent=receipt.kind==='withdraw'?'Removed from the public blog.':when?'Scheduled for '+when.label+'.':'Published to the public blog.';
-     const rows=(await api({tab:'site_publications'})).rows;if(run===generation){posted=rows;load();}
+     const {result:receipt}=await api(null,{action:unified?'confirm_member_post':'confirm_site_article',review:result.review_id,confirm:true});if(run!==generation)return;
+     panel.replaceChildren();status.textContent=(receipt.action||receipt.kind)==='withdraw'?'Publication removed.':when?'Scheduled for '+when.label+'.':unified?'Published to the member library.':'Published to the public blog.';
+     const rows=(await api({tab:publicationTab})).rows;if(run===generation){posted=rows;load();}
     }catch(err){if(run===generation)status.textContent=err.message;}
    };
   }catch(err){if(run===generation)status.textContent=err.message;}
   finally{reviewButton.disabled=false;}
  };
+}
+async function memberComments(){
+ const run=generation;
+ view.innerHTML='<h1>Community comments</h1><section class="panel"><p>Review subscriber comments before they appear. Encourage respectful conversation; reject harassment, threats, spam and privacy violations.</p><button type="button" class="secondary" id="refreshComments">Refresh</button><p id="moderationStatus" role="status"></p><div id="moderationList" aria-live="polite"></div></section>';
+ const status=view.querySelector('#moderationStatus'),list=view.querySelector('#moderationList'),refresh=view.querySelector('#refreshComments');
+ const load=async()=>{refresh.disabled=true;try{const {rows}=await api({tab:'member_comments'});if(run!==generation)return;list.replaceChildren();if(!rows.length)list.textContent='No comments awaiting review.';for(const row of rows){const article=document.createElement('article');article.className='panel';const h=document.createElement('h3'),p=document.createElement('p'),meta=document.createElement('small');h.textContent=row.name;p.textContent=row.body;p.style.whiteSpace='pre-wrap';meta.textContent='Post: '+row.post_id+' · '+new Date(row.created_at).toLocaleString();article.append(h,meta,p);for(const decision of ['approved','rejected']){const b=document.createElement('button');b.type='button';b.className=decision==='approved'?'action':'secondary';b.textContent=decision==='approved'?'Approve':'Reject';b.onclick=async()=>{if(run!==generation||!window.confirm(b.textContent+' this comment?'))return;const buttons=article.querySelectorAll('button');buttons.forEach(x=>x.disabled=true);try{await api(null,{action:'moderate_member_comment',id:row.id,decision});if(run===generation){status.textContent='Comment '+decision+'.';await load();}}catch(err){if(run===generation)status.textContent=err.message;}finally{buttons.forEach(x=>x.disabled=false);}};article.append(b);}list.append(article);}}catch(err){if(run===generation)status.textContent=err.message;}finally{refresh.disabled=false;}};
+ refresh.onclick=load;await load();
 }
 async function communications(){
  const run=generation,isClient=studioScope==='client';
@@ -115,11 +122,11 @@ async function communications(){
   if(sources.length===1)status.textContent=isClient?'Save an article as a draft to preview your own text here.':'No published test posts. You can still use the sample.';
  }catch{if(run===generation)status.textContent='Saved articles could not be loaded. You can still use the sample.';}
 }
-function render(){if(!live)return;if(draftTabs.has(active))persistentEditor();else if(active==='Overview'||visitorTabs.has(active))liveView();else if(active==='Communications')communications();else if(active==='Publishing'&&publicBlogAvailable)publications();else settings();}
+function render(){if(!live)return;if(draftTabs.has(active))persistentEditor();else if(active==='Overview'||visitorTabs.has(active))liveView();else if(active==='Communications')communications();else if(active==='Publishing'&&(publicBlogAvailable||memberPublishingAvailable))publications();else if(active==='Comments'&&memberPublishingAvailable)memberComments();else settings();}
 const mode=document.querySelector('#mode'),access=document.querySelector('#access');
 async function api(params,body){const epoch=sessionEpoch;const r=await fetch('/api/admin-records'+(params?'?'+new URLSearchParams(params):''),{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});if(r.status===401&&live&&epoch===sessionEpoch){setLive(false);notice.textContent='Your session has expired. Please sign in again.';}const data=await r.json();if(!r.ok||!data.ok)throw Object.assign(new Error(data.error||'Request unsuccessful'),{status:r.status});return data;}
 function setLive(value,userRole=null,features={}){
- sessionEpoch++;generation++;live=value&&['owner','support'].includes(userRole);role=live?userRole:null;studioScope=features.scope||'test';teamAvailable=features.team===true;publicBlogAvailable=features.publicBlog===true;active='Overview';
+ sessionEpoch++;generation++;live=value&&['owner','support'].includes(userRole);role=live?userRole:null;studioScope=features.scope||'test';teamAvailable=features.team===true;publicBlogAvailable=features.publicBlog===true;memberPublishingAvailable=features.memberPublishing===true;memberDeliveryAvailable=features.memberDelivery===true;active='Overview';
  mode.textContent=live?'Authenticated · private drafts':'Signed out · secure sign-in required';
  access.textContent=live?'Sign out':'Secure sign in';
  if(live){open(new URLSearchParams(location.search).get('view')==='studio'?'Creator Studio':'Overview');return;} nav.hidden=true;nav.replaceChildren();loginView();
