@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto';
+import {activateSubscriber} from '../lib/subscriber-activation.mjs';
 const EMAIL=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const PURPOSE=new Set(['Podcast guest interview','Collaboration','Speaking engagement','General discussion']);
@@ -93,6 +94,10 @@ export default async function handler(req,res){
     const quota=await fetch(base+'rpc/consume_form_quota',{method:'POST',headers,body:JSON.stringify({p_bucket:bucket}),signal:AbortSignal.timeout(4500)});
     if(!quota.ok)return reply(503,{ok:false});
     if(await quota.json()!==true)return reply(429,{ok:false});
+    if(b.form_type==='subscribe'&&env==='production'&&process.env.ROOTED_SUBSCRIBER_ACTIVATION==='true'){
+      const delivered=await activateSubscriber({email:input.data.email,base,headers,dbKey:key,emailKey,render:brandedEmail});
+      return reply(delivered?200:202,{ok:true,stored:true,emailSent:delivered});
+    }
     const stored=await fetch(base+input.table+'?on_conflict='+input.conflict,{method:'POST',headers:{...headers,Prefer:'resolution=ignore-duplicates,return=minimal'},body:JSON.stringify(input.data),signal:AbortSignal.timeout(4500)});
     if(!stored.ok)return reply(503,{ok:false});
     // Database receipt is authoritative; never discard a saved submission because email is unavailable.
