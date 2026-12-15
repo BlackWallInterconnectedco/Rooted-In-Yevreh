@@ -1,7 +1,11 @@
-import {randomBytes,createHash,createHmac} from 'node:crypto';
+import {randomBytes,createHash,createHmac,scrypt as derive,timingSafeEqual} from 'node:crypto';
 const HOST='rootedinyevreh.com',BASE='https://'+HOST,PROJECT='https://lnrmepkyvhxordxmaohp.supabase.co',COOKIE='__Host-rooted-member';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, TOKEN=/^[A-Za-z0-9_-]{43}$/,EMAIL=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const digest=t=>createHash('sha256').update(t).digest('hex');
+const validPassword=p=>typeof p==='string'&&p.length>=12&&Buffer.byteLength(p)<=128;
+const scrypt=(p,s)=>new Promise((resolve,reject)=>derive(p,s,64,{N:32768,r:8,p:3,maxmem:64*1024*1024},(e,k)=>e?reject(e):resolve(k)));
+const hashPassword=async p=>{const salt=randomBytes(16);return 'scrypt-v1:'+salt.toString('hex')+':'+(await scrypt(p,salt)).toString('hex');};
+const verifyPassword=async(p,h)=>{const valid=typeof h==='string'&&/^scrypt-v1:[0-9a-f]{32}:[0-9a-f]{128}$/.test(h);const parts=valid?h.split(':'):['','0'.repeat(32),'0'.repeat(128)];const actual=await scrypt(p,Buffer.from(parts[1],'hex'));return timingSafeEqual(actual,Buffer.from(parts[2],'hex'))&&valid;};
 const token=()=>randomBytes(32).toString('base64url');
 const session=req=>{const t=String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(COOKIE+'='))?.slice(COOKIE.length+1);return TOKEN.test(t||'')?digest(t):null;};
 const clean=(s,n)=>typeof s==='string'&&s.length<=n&&!s.includes('\0')?s.trim():'';
@@ -31,24 +35,32 @@ export function createMembers({env=process.env,request=fetch}={}){
    if(req.headers.origin!==BASE||(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return reply(403,{ok:false});
    if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))return reply(415,{ok:false});
    let b;try{b=typeof req.body==='string'?JSON.parse(req.body):req.body;if(!b||Array.isArray(b)||Buffer.byteLength(JSON.stringify(b))>6000)return reply(400,{ok:false});}catch{return reply(400,{ok:false});}
+   if(['begin','password_login','password_set'].includes(b.action)){
+    const ip=String(req.headers['x-vercel-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0].trim();
+    const quota=createHmac('sha256',key).update('rooted:member:password:'+ip).digest('hex');
+    if(await rpc('consume_form_quota',{p_bucket:quota})!==true)return reply(429,{ok:false,error:'Please try again later.'});
+   }
    if(b.action==='begin'){
     const email=clean(b.email,254).toLowerCase(),post=b.post??null;if(!EMAIL.test(email)||(post!==null&&!UUID.test(post)))return reply(400,{ok:false});
     if(!env.RESEND_API_KEY)return reply(503,{ok:false});
-    const ip=String(req.headers['x-vercel-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0].trim();
-    const quota=createHmac('sha256',key).update('rooted:member:login:'+ip).digest('hex');
-    if(await rpc('consume_form_quota',{p_bucket:quota})!==true)return reply(429,{ok:false});
-    const t=token(),created=await rpc('rooted_member_begin',{p_email:email,p_digest:digest(t)});
+    const t=token(),created=await rpc('rooted_member_password_begin',{p_email:email,p_digest:digest(t)});
     if(created===true){
-     const link=BASE+'/members/#login='+t+(post?'&post='+post:'');
-     const message={from:'Rooted in Yevreh <forms@rootedinyevreh.com>',to:[email],subject:'Rooted in Yevreh | Your secure member sign-in',text:'Sign in to Rooted in Yevreh. This one-time link expires in 15 minutes. '+link+'\nIf you did not request this link, ignore this email.',html:'<div style="background:#07132e;color:#fff5df;padding:32px;font-family:Georgia"><h1 style="color:#e5c577">Welcome to Rooted in Yevreh</h1><p>Your secure member sign-in link expires in 15 minutes.</p><a style="display:inline-block;background:#d9b45c;color:#07132e;padding:14px" href="'+link.replaceAll('&','&amp;')+'">Sign in</a><p>If you did not request this link, ignore this email.</p></div>'};
-     // Do not disclose whether an address belongs to a member.
+     const link=BASE+'/members/#setup='+t+(post?'&post='+post:'');
+     const message={from:'Rooted in Yevreh <forms@rootedinyevreh.com>',to:[email],subject:'Rooted in Yevreh | Set or reset your member password',text:'Set or reset your password. This one-time link expires in 15 minutes. '+link+'\nIf you did not request this link, ignore this email.',html:'<div style="background:#07132e;color:#fff5df;padding:32px;font-family:Georgia"><h1 style="color:#e5c577">Welcome to Rooted in Yevreh</h1><p>Set or reset your password within 15 minutes.</p><a style="display:inline-block;background:#d9b45c;color:#07132e;padding:14px" href="'+link.replaceAll('&','&amp;')+'">Set password</a><p>If you did not request this link, ignore this email.</p></div>'};
      try{await request('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json'},body:JSON.stringify(message),signal:AbortSignal.timeout(5000),redirect:'error'});}catch{}
     }
-    return reply(200,{ok:true,message:'If your subscription is active, check your email for a sign-in link.'});
+    return reply(200,{ok:true,message:'If your subscription is active, check your email to set or reset your password.'});
    }
-   if(b.action==='exchange'){
-    if(!TOKEN.test(b.token||''))return reply(400,{ok:false});
-    const t=token();if(await rpc('rooted_member_exchange',{p_digest:digest(b.token),p_session:digest(t)})!==true)return reply(401,{ok:false,error:'This link is expired or already used.'});
+   if(b.action==='password_set'){
+    if(!TOKEN.test(b.token||'')||!validPassword(b.password))return reply(400,{ok:false,error:'Use a valid link and a password of at least 12 characters (128 bytes maximum).'});
+    if(await rpc('rooted_member_password_set',{p_digest:digest(b.token),p_hash:await hashPassword(b.password)})!==true)return reply(400,{ok:false,error:'This link is expired or already used.'});
+    res.setHeader('Set-Cookie',cookie('',0));return reply(200,{ok:true,message:'Password saved. Sign in with your email and password.'});
+   }
+   if(b.action==='password_login'){
+    const email=clean(b.email,254).toLowerCase();if(!EMAIL.test(email)||!validPassword(b.password))return reply(401,{ok:false,error:'Invalid email or password.'});
+    const h=await rpc('rooted_member_password_lookup',{p_email:email});
+    if(!await verifyPassword(b.password,h))return reply(401,{ok:false,error:'Invalid email or password.'});
+    const t=token();if(await rpc('rooted_member_password_session',{p_email:email,p_hash:h,p_session:digest(t)})!==true)return reply(401,{ok:false,error:'Invalid email or password.'});
     res.setHeader('Set-Cookie',cookie(t,604800));return reply(200,{ok:true});
    }
    if(b.action==='logout'){
