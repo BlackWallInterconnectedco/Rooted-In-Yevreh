@@ -38,17 +38,38 @@ async function settings(){
  view.innerHTML='<h1>Settings &amp; access</h1><section class="panel"><h2>Your access</h2><p>'+ (role==='owner'?'Owner: manage the team, read protected visitor records, and approve test publication.':'Editor: create and edit your own drafts. Visitor records, team settings, and publishing are restricted.')+'</p><p class="note">Titles and departments do not grant permissions.</p></section><section class="panel"><h2>Publishing &amp; communications</h2><p>'+(memberPublishingAvailable?'Published content appears in the member library. '+(memberDeliveryAvailable?'Subscriber notifications are enabled.':'Subscriber notifications are not enabled.'):'Posts and scheduled releases are restricted. Subscriber delivery is off.')+'</p></section>'+(role==='owner'&&teamAvailable?'<section class="panel"><h2>Team management</h2><p class="note">Only verified Studio editors can be added. Revoking access preserves drafts. This does not send an invitation.</p><form id="teamForm"><label>Editor email<input name="email" type="email" maxlength="254" required></label><label>Title<input name="title" maxlength="80"></label><label>Department<input name="department" maxlength="80"></label><div class="stack"><button class="action" name="change" value="grant">Grant editor access</button><button class="secondary" name="change" value="update">Save title and department</button><button class="secondary" name="change" value="revoke">Revoke access</button></div></form><p id="teamStatus" role="status"></p><div id="teamRoster" aria-live="polite">Loading team…</div></section>':'');
  const profilePanel=document.createElement('section');
  profilePanel.className='panel';
- profilePanel.innerHTML='<h2>My profile</h2><p>Update your personal Studio profile. Your sign-in email and access role are protected.</p><form id="profileForm"><label>Display name<input name="name" maxlength="100" required></label><label>Biography<textarea name="bio" maxlength="1000" rows="5"></textarea></label><label>Sign-in email<input name="email" type="email" readonly></label><label>Access role<input name="role" readonly></label><button type="submit" class="action" disabled>Save profile</button></form><p role="status" aria-live="polite" id="profileStatus">Loading profile…</p>';
+ profilePanel.innerHTML='<h2>My profile</h2><p>Update your personal Studio profile. Your sign-in email and access role are protected.</p><div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin:16px 0"><img id="profilePhoto" alt="Your profile photo" hidden style="width:96px;height:96px;object-fit:cover;border-radius:50%;border:2px solid #c9a85e"><span id="profilePhotoPlaceholder" aria-label="No profile photo" style="display:grid;place-items:center;width:96px;height:96px;border-radius:50%;background:#ede7d7;color:#162644;font-size:32px">👤</span><div><label class="blog-file secondary">Change profile photo<input id="profilePhotoFile" type="file" accept="image/jpeg,image/png,image/webp" disabled></label><button id="removeProfilePhoto" class="secondary" type="button" hidden>Remove photo</button><p class="note">JPEG, PNG or WebP · Up to 2 MB</p><p id="photoStatus" role="status"></p></div></div><form id="profileForm"><label>Display name<input name="name" maxlength="100" required></label><label>Biography<textarea name="bio" maxlength="1000" rows="5"></textarea></label><label>Sign-in email<input name="email" type="email" readonly></label><label>Access role<input name="role" readonly></label><button type="submit" class="action" disabled>Save profile</button></form><p role="status" aria-live="polite" id="profileStatus">Loading profile…</p>';
  view.insertBefore(profilePanel,view.children[1]||null);
  const profileForm=profilePanel.querySelector('#profileForm'),profileStatus=profilePanel.querySelector('#profileStatus'),saveProfile=profileForm.querySelector('button');
- function showProfile(profile){for(const key of ['name','bio','email','role'])profileForm.elements.namedItem(key).value=profile[key]||'';}
+ const photo=profilePanel.querySelector('#profilePhoto'),placeholder=profilePanel.querySelector('#profilePhotoPlaceholder'),photoFile=profilePanel.querySelector('#profilePhotoFile'),removePhoto=profilePanel.querySelector('#removeProfilePhoto'),photoStatus=profilePanel.querySelector('#photoStatus');
+ let photoBusy=false,photoUrl=null;
+ function showPhoto(url){photoUrl=typeof url==='string'&&url.startsWith('/api/admin-records?tab=profile_photo&v=')?url:null;photo.hidden=!photoUrl;placeholder.hidden=!!photoUrl;placeholder.style.display=photoUrl?'none':'grid';removePhoto.hidden=!photoUrl;if(photoUrl)photo.src=photoUrl;else photo.removeAttribute('src');}
+ function photoControls(busy){photoBusy=busy;photoFile.disabled=busy;removePhoto.disabled=busy;}
+ photoFile.onchange=async()=>{
+  const file=photoFile.files?.[0];if(!file||photoBusy)return;
+  if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size<1||file.size>2097152){photoStatus.textContent='Choose a JPEG, PNG or WebP image up to 2 MB.';photoFile.value='';return;}
+  photoControls(true);photoStatus.textContent='Uploading photo…';
+  try{
+   const data=await api(null,{action:'prepare_blog_upload',mime:file.type,size:file.size});
+   const url=new URL(data.url),target=studioScope==='client'?{origin:'https://lnrmepkyvhxordxmaohp.supabase.co',bucket:'rooted-client-blog-media'}:studioScope==='test'?{origin:'https://vepavlocemglitiwnlai.supabase.co',bucket:'rooted-preview-blog-media'}:null;
+   if(!target||typeof data.asset!=='string'||!/^([0-9a-f-]{36})\/([0-9a-f-]{36})\.(jpg|png|webp)$/i.test(data.asset)||url.origin!==target.origin||url.pathname!=='/storage/v1/object/upload/sign/'+target.bucket+'/'+data.asset||!url.searchParams.has('token'))throw Error('Private upload could not be verified.');
+   const payload=new FormData();payload.append('cacheControl','60');payload.append('',file,file.name);
+   const uploaded=await fetch(url.href,{method:'PUT',headers:{'x-upsert':'false'},body:payload,credentials:'omit',redirect:'error'});
+   if(!uploaded.ok)throw Error('Photo upload failed.');
+   if(run!==generation)return;
+   const saved=await api(null,{action:'update_profile_photo',asset:data.asset});if(run!==generation)return;showPhoto(saved.photo);photoStatus.textContent='Profile photo updated.';
+  }catch(e){if(run===generation)photoStatus.textContent=e.message;}
+  finally{if(run===generation){photoControls(false);photoFile.value='';}}
+ };
+ removePhoto.onclick=async()=>{if(photoBusy||!window.confirm('Remove your profile photo?'))return;photoControls(true);try{await api(null,{action:'update_profile_photo',asset:null});if(run!==generation)return;showPhoto(null);photoStatus.textContent='Profile photo removed.';}catch(e){if(run===generation)photoStatus.textContent=e.message;}finally{if(run===generation)photoControls(false);}};
+ function showProfile(profile){for(const key of ['name','bio','email','role'])profileForm.elements.namedItem(key).value=profile[key]||'';if(Object.hasOwn(profile,'photo'))showPhoto(profile.photo);}
  profileForm.addEventListener('submit',async event=>{
   event.preventDefault();saveProfile.disabled=true;profileStatus.textContent='Saving…';
   try{const {profile}=await api(null,{action:'update_profile',name:profileForm.elements.namedItem('name').value,bio:profileForm.elements.namedItem('bio').value});if(run!==generation)return;showProfile(profile);profileStatus.textContent='Profile saved.';}
   catch(e){if(run===generation)profileStatus.textContent=e.message;}
   finally{if(run===generation)saveProfile.disabled=false;}
  });
- api({tab:'profile'}).then(({profile})=>{if(run!==generation)return;showProfile(profile);profileStatus.textContent='';saveProfile.disabled=false;}).catch(e=>{if(run===generation)profileStatus.textContent=e.message;});
+ api({tab:'profile'}).then(({profile})=>{if(run!==generation)return;showProfile(profile);profileStatus.textContent='';saveProfile.disabled=false;photoControls(false);}).catch(e=>{if(run===generation)profileStatus.textContent=e.message;});
  const form=view.querySelector('#teamForm');if(!form)return;
  const status=view.querySelector('#teamStatus'),roster=view.querySelector('#teamRoster');
  const load=async()=>{
