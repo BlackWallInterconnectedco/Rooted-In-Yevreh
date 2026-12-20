@@ -69,7 +69,7 @@ export function createHandler({env=process.env,request=fetch,now=Date.now}={}){
     if(!sameOrigin(req))return reply(403,{ok:false});
     if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))return reply(415,{ok:false});
     const b=jsonBody(req);if(!b)return reply(400,{ok:false});
-    if(['social_begin','social_finish','social_disconnect'].includes(b.action)){
+    if(['social_begin','social_finish','social_disconnect','social_publish_review','social_publish_confirm','social_publish_complete','social_publish_status'].includes(b.action)){
      if(!cfg.isolated&&!cfg.client)return reply(404,{ok:false});
      const token=tokenFrom(req),user=await authorized(token);if(!user)return reply(401,{ok:false,error:'Sign in required.'});
      return await handleSocial({action:b.action,body:b,req,res,env,user,token,call,request,now});

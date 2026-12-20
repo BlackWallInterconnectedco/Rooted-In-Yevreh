@@ -4,15 +4,17 @@ import {handleSocial,seal,unseal,providers} from '../lib/social-connections.mjs'
 import {exportSettings,fitVideo,exportFormat,MAX_VIDEO_BYTES} from '../assets/video-export.mjs';
 const host='preview.example.test',owner='11111111-1111-4111-8111-111111111111',key='17'.repeat(32),clock=Date.parse('2026-12-20T12:00:00Z');
 const base={ROOTED_SOCIAL_CONNECTIONS_ENABLED:'true',ROOTED_SOCIAL_ORIGIN:'https://'+host,ROOTED_SOCIAL_VAULT_KEY:key,ROOTED_META_GRAPH_VERSION:'v27.0'};
-const env={...base,...Object.fromEntries(providers.flatMap(p=>['CLIENT_ID','CLIENT_SECRET','ACCOUNT_ID'].map(s=>['ROOTED_'+p.toUpperCase()+'_'+s,s==='ACCOUNT_ID'?'expected-account':s==='CLIENT_ID'?'client-id':'server-secret'])))};
-function harness({config=env,role='owner',identity='expected-account',scope,dbFail=false}={}){
+const env={...base,...Object.fromEntries(providers.flatMap(p=>['CLIENT_ID','CLIENT_SECRET','ACCOUNT_ID'].map(s=>['ROOTED_'+p.toUpperCase()+'_'+s,s==='ACCOUNT_ID'?'1234567890123':s==='CLIENT_ID'?'1234567890':'server-secret'])))};
+function harness({config=env,role='owner',identity='1234567890123',scope,dbFail=false}={}){
  const calls=[],writes=[];
  const request=async(url,options)=>{
   calls.push({url,options});
-  if(url.includes('oauth')||url.includes('accessToken'))return Response.json({access_token:'private-access-token',refresh_token:'private-refresh-token',expires_in:3600,...(scope?{scope}:{})});
+  if(url==='https://api.instagram.com/oauth/access_token'){assert.equal(options.method,'POST');return Response.json({data:[{access_token:'private-short-token',user_id:'9988776655',permissions:scope||'instagram_business_basic,instagram_business_content_publish'}]});}
+  if(url.startsWith('https://graph.instagram.com/access_token?')){assert.equal(new URL(url).searchParams.get('grant_type'),'ig_exchange_token');return Response.json({access_token:'private-access-token',expires_in:5183944});}
+  if(url.includes('oauth/access_token')){const u=new URL(url);return Response.json({access_token:u.searchParams.has('fb_exchange_token')?'private-long-token':'private-short-token',expires_in:5183944});}
   if(url.includes('me/permissions'))return Response.json({data:['pages_show_list','pages_read_engagement','pages_manage_posts'].map(permission=>({permission,status:'granted'}))});
   if(url.includes('me/accounts'))return Response.json({data:[{id:identity,name:'Rooted test page',access_token:'private-page-token',tasks:['CREATE_CONTENT']}]});
-  if(url.includes('graph.instagram.com'))return Response.json({user_id:identity,username:'Rooted test profile'});
+  if(url.includes('graph.instagram.com'))return Response.json({data:[{user_id:identity,username:'Rooted test profile',account_type:'MEDIA_CREATOR'}]});
   throw Error('unexpected provider '+url);
  };
  const call=async(path,options)=>{calls.push({url:path,options});if(dbFail)return new Response('',{status:503});if(options.method==='POST'){writes.push(JSON.parse(options.body));return new Response(null,{status:201});}if(options.method==='DELETE')return new Response(null,{status:204});return Response.json([]);};
@@ -33,11 +35,11 @@ test('Facebook and Instagram consent endpoints bind owner/account, exact callbac
   const state=url.searchParams.get('state'),cookie=begin.headers['Set-Cookie'].split(';')[0];
   assert.match(begin.headers['Set-Cookie'],/HttpOnly; SameSite=Strict/);assert.ok(!cookie.includes(state));
   const done=await h.run('social_finish',{state,code:'authorization-code'},cookie);
-  assert.equal(done.status,200,provider+': '+JSON.stringify(done.body));assert.equal(done.body.account.account,'expected-account');assert.equal(done.body.publishing,false);assert.equal(h.writes.length,1);
+  assert.equal(done.status,200,provider+': '+JSON.stringify(done.body));assert.equal(done.body.account.account,'1234567890123');assert.equal(done.body.publishing,false);assert.equal(h.writes.length,1);
   assert.equal(h.writes[0].owner_id,owner);assert.equal(h.writes[0].provider,provider);assert.ok(!JSON.stringify(done.body).includes('private-'));assert.ok(!JSON.stringify(h.writes[0]).includes('private-'));
-  const revealed=unseal(h.writes[0].sealed_token,Buffer.from(key,'hex'),'vault|'+host+'|'+owner+'|'+provider);
+  const revealed=unseal(h.writes[0].sealed_token,Buffer.from(key,'hex'),'vault|'+host+'|'+owner+'|'+provider+'|1234567890123');
   assert.equal(revealed.access_token,provider==='facebook'?'private-page-token':'private-access-token');
-  assert.equal(unseal(h.writes[0].sealed_token,Buffer.from(key,'hex'),'vault|another-host|'+owner+'|'+provider),null);
+  assert.equal(unseal(h.writes[0].sealed_token,Buffer.from(key,'hex'),'vault|another-host|'+owner+'|'+provider+'|1234567890123'),null);
  }
 });
 test('authorization refuses mismatched owner/state, account identity, missing granted scopes and unavailable vault',async()=>{

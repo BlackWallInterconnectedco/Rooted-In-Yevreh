@@ -12,12 +12,12 @@ create table public.rooted_social_connections (
 );
 alter table public.rooted_social_connections enable row level security;
 revoke all on public.rooted_social_connections from public,anon,authenticated;
-grant select(owner_id,provider,account_id,account_label,expires_at,verified_at),insert,update,delete on public.rooted_social_connections to authenticated;
+grant select(owner_id,provider,account_id,account_label,expires_at,verified_at,sealed_token),insert,update,delete on public.rooted_social_connections to authenticated;
 create policy rooted_social_owner_only on public.rooted_social_connections for all to authenticated
  using(owner_id=(select auth.uid()) and (select auth.jwt()->'app_metadata'->>'rooted_admin_role')='owner'
  and exists(select 1 from public.user_roles where user_id=(select auth.uid()) and role='admin'))
  with check(owner_id=(select auth.uid()) and (select auth.jwt()->'app_metadata'->>'rooted_admin_role')='owner'
  and exists(select 1 from public.user_roles where user_id=(select auth.uid()) and role='admin'));
--- Ciphertext is deliberately not readable via ordinary SELECT. An eventual server-side publishing
--- capability must get a separate reviewed narrowly privileged vault read, not expose tokens to clients.
+-- Owner-scoped encrypted ciphertext only. The vault key is server-only; the Studio API returns
+-- account metadata, never ciphertext or decrypted tokens. Rehearse RLS before enabling.
 commit;

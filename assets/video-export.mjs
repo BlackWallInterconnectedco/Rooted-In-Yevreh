@@ -1,3 +1,4 @@
+import {patchRecordedWebm} from './webm-duration.mjs';
 // Render a new local video rather than changing the source. No server, credentials or remote media are used.
 export const exportSizes=Object.freeze({'16:9':[1280,720],'9:16':[720,1280],'1:1':[720,720],'4:5':[720,900]});
 export const MAX_VIDEO_BYTES=20*1024*1024;
@@ -51,7 +52,7 @@ export async function renderEditedVideo(file,settings,{signal,onProgress=()=>{}}
   // Limit bitrate by requested clip length; size is checked again before returning.
   const seconds=end-start,bits=Math.min(2500000,Math.floor((MAX_VIDEO_BYTES-1000000)*8/seconds)-128000);
   recorder=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:Math.max(200000,bits),audioBitsPerSecond:96000});
-  const chunks=[];let bytes=0,failed=null;
+  const chunks=[];let bytes=0,failed=null,recordStarted=0,recordStopped=0;
   const blob=await new Promise((resolve,reject)=>{
    const fail=error=>{failed=error;video.pause();if(recorder.state!=='inactive')recorder.stop();else reject(error);};
    abort=()=>fail(Error('Export canceled.'));signal?.addEventListener('abort',abort,{once:true});
@@ -59,10 +60,12 @@ export async function renderEditedVideo(file,settings,{signal,onProgress=()=>{}}
    recorder.onerror=()=>fail(Error('The browser could not encode this video.'));
    recorder.onstop=()=>{if(failed)reject(failed);else if(!bytes)reject(Error('No output was recorded.'));else resolve(new Blob(chunks,{type:type.startsWith('video/mp4')?'video/mp4':'video/webm'}));};
    timeout=setTimeout(()=>fail(Error('Export timed out. Keep this tab open while exporting.')),Math.ceil((seconds+30)*1000));
-   const tick=()=>{if(failed||recorder.state==='inactive')return;try{draw();onProgress(Math.min(1,Math.max(0,(video.currentTime-start)/seconds)));if(video.currentTime>=end-.025||video.ended){video.pause();recorder.stop();return;}animation=requestAnimationFrame(tick);}catch{fail(Error('Video rendering failed.'));}};
-   if(signal?.aborted){reject(Error('Export canceled.'));return;}recorder.start(250);video.play().then(()=>{animation=requestAnimationFrame(tick);},()=>fail(Error('The browser would not play the selected video.')));
+   const tick=()=>{if(failed||recorder.state==='inactive')return;try{draw();onProgress(Math.min(1,Math.max(0,(video.currentTime-start)/seconds)));if(video.currentTime>=end-.025||video.ended){video.pause();recordStopped=performance.now();recorder.stop();return;}animation=requestAnimationFrame(tick);}catch{fail(Error('Video rendering failed.'));}};
+   if(signal?.aborted){reject(Error('Export canceled.'));return;}recordStarted=performance.now();recorder.start(250);video.play().then(()=>{animation=requestAnimationFrame(tick);},()=>fail(Error('The browser would not play the selected video.')));
   });
-  const ext=blob.type==='video/mp4'?'mp4':'webm';onProgress(1);
-  return new File([blob],'rooted-edited-'+Date.now()+'.'+ext,{type:blob.type});
+  const ext=blob.type==='video/mp4'?'mp4':'webm';
+  const output=ext==='webm'?patchRecordedWebm(new Uint8Array(await blob.arrayBuffer()),Math.max(.25,Math.min(seconds+.25,(recordStopped-recordStarted)/1000||seconds))):blob;
+  if((output.size??output.length)>MAX_VIDEO_BYTES)throw Error('Edited video exceeds 20 MB. Select a shorter range.');
+  onProgress(1);return new File([output],'rooted-edited-'+Date.now()+'.'+ext,{type:blob.type});
  }finally{clearTimeout(timeout);cancelAnimationFrame(animation);signal?.removeEventListener('abort',abort);video.pause();if(recorder&&recorder.state!=='inactive')recorder.stop();stream?.getTracks().forEach(t=>t.stop());await audio?.close().catch(()=>{});video.removeAttribute('src');video.load();URL.revokeObjectURL(src);}
 }
