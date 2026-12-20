@@ -1,17 +1,19 @@
+import {mountSocialStudio,resetSocialStudio} from '/assets/social-studio.mjs';
+import {mountVideoStudio} from '/assets/video-studio.mjs';
 import {editorialTimeZone,reviewSchedule,scheduleLabel} from '/assets/editorial-schedule.mjs';
-const tabs=['Overview','Meetings','Messages','Subscribers','Creator Studio','Publishing','Communications','Settings'];
+const tabs=['Overview','Meetings','Messages','Subscribers','Creator Studio','Videos','Social Studio','Publishing','Communications','Settings'];
 const creatorTabs=new Set(['Creator Studio','Videos','Podcast','Website profile']);
 const visitorTabs=new Set(['Meetings','Messages','Subscribers']);
-const ownerTabs=new Set([...visitorTabs,'Publishing','Communications']);
+const ownerTabs=new Set([...visitorTabs,'Publishing','Communications','Social Studio']);
 const draftTabs=creatorTabs;
-let active='Overview',live=false,role=null,studioScope='test',teamAvailable=false,publicBlogAvailable=false,generation=0,sessionEpoch=0,logoutUnconfirmed=false;const nav=document.querySelector('#nav'),view=document.querySelector('#view'),notice=document.querySelector('#notice');
+let active='Overview',live=false,role=null,studioScope='test',videoEditAvailable=false,teamAvailable=false,publicBlogAvailable=false,generation=0,sessionEpoch=0,logoutUnconfirmed=false;const nav=document.querySelector('#nav'),view=document.querySelector('#view'),notice=document.querySelector('#notice');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const button=(label,tab)=>'<button class="secondary" data-go="'+esc(tab)+'">'+esc(label)+'</button>';
 function open(tab){
  if(tab==='Blog')tab='Creator Studio';
  if(!live||(!tabs.includes(tab)&&!creatorTabs.has(tab))||(role!=='owner'&&ownerTabs.has(tab)))return;
  cleanupView();generation++;active=tab;notice.textContent='';nav.hidden=false;
- nav.innerHTML=tabs.filter(t=>(t!=='Publishing'||publicBlogAvailable)&&(role==='owner'||!ownerTabs.has(t))).map(t=>'<button data-go="'+t+'" '+(t===tab||t==='Creator Studio'&&creatorTabs.has(tab)?'aria-current="page"':'')+'>'+t+'</button>').join('');render();
+ nav.innerHTML=tabs.filter(t=>(t!=='Publishing'||publicBlogAvailable)&&(role==='owner'||!ownerTabs.has(t))).map(t=>'<button data-go="'+t+'" '+(t===tab||t==='Creator Studio'&&creatorTabs.has(tab)&&tab!=='Videos'?'aria-current="page"':'')+'>'+t+'</button>').join('');render();
 }
 async function settings(){
  const run=generation;
@@ -116,7 +118,9 @@ async function render(){
  if(!live)return;
  const tab=active,run=generation;
  try{
-  if(draftTabs.has(tab)){
+  if(tab==='Social Studio')dispose=mountSocialStudio({view,api,esc,isCurrent:()=>generation===run});
+  else if(tab==='Videos')dispose=mountVideoStudio({view,api,esc,role,scope:studioScope,canEdit:videoEditAvailable,open,isCurrent:()=>generation===run});
+  else if(draftTabs.has(tab)){
    view.innerHTML='<p role="status">Loading Creator Studio…</p>';
    const [{openEditor}]=await Promise.all([import('/assets/admin-react-editor.mjs'),editorStyles()]);
    if(run!==generation)return;
@@ -151,7 +155,7 @@ async function api(params,body){
  return data;
 }
 function setLive(value,userRole=null,features={}){
- cleanupView();sessionEpoch++;generation++;live=value&&['owner','support'].includes(userRole);role=live?userRole:null;studioScope=features.scope||'test';teamAvailable=features.team===true;publicBlogAvailable=features.publicBlog===true;active='Overview';
+ cleanupView();resetSocialStudio();sessionEpoch++;generation++;live=value&&['owner','support'].includes(userRole);role=live?userRole:null;studioScope=features.scope||'test';videoEditAvailable=features.videoEdit===true;teamAvailable=features.team===true;publicBlogAvailable=features.publicBlog===true;active='Overview';
  mode.textContent=live?'Authenticated · private drafts':'Signed out · secure sign-in required';
  access.textContent=live?'Sign out':'Secure sign in';
  if(live){open(new URLSearchParams(location.search).get('view')==='studio'?'Creator Studio':'Overview');return;} nav.hidden=true;nav.replaceChildren();loginView();

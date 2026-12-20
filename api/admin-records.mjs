@@ -4,6 +4,7 @@ import {normalizeBlogLayout,blogAssetPattern} from '../assets/blog-layout.mjs';
 const PROJECT='https://lnrmepkyvhxordxmaohp.supabase.co';
 const ISOLATED_PROJECT='https://vepavlocemglitiwnlai.supabase.co';
 const ISOLATED_BRANCH='dev/admin-auth-isolated';
+const ADDONS_BRANCH='dev/rooted-social-video-studio';
 const COOKIE='__Host-rooted-studio';
 const PREVIEW_BLOG_BUCKET='rooted-preview-blog-media';
 const CLIENT_BLOG_BUCKET='rooted-client-blog-media';
@@ -29,7 +30,7 @@ const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const jwt=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 const cookie=(value,age)=>COOKIE+'='+value+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+age;
 function getConfig(env,req){
- const isolated=env.VERCEL_GIT_COMMIT_REF===ISOLATED_BRANCH;
+ const isolated=env.VERCEL_GIT_COMMIT_REF===ISOLATED_BRANCH||(env.VERCEL_ENV==='preview'&&env.VERCEL_GIT_COMMIT_REF===ADDONS_BRANCH);
  const client=env.ROOTED_STUDIO_CLIENT_ENABLED==='true'&&env.VERCEL_ENV==='production'&&req.headers.host==='rootedinyevreh.com';
  const project=isolated?ISOLATED_PROJECT:PROJECT;
  const key=isolated?env.ROOTED_PREVIEW_PUBLISHABLE_KEY:env.ROOTED_ADMIN_PUBLISHABLE_KEY;
@@ -210,10 +211,26 @@ export function createHandler({env=process.env,request=fetch,now=Date.now}={}){
      if(!Array.isArray(rows)||rows.length!==1)return reply(409,{ok:false,error:'This draft changed or is no longer available. Refresh the list and try again.'});
      return reply(200,{ok:true,id:rows[0].id,revision:rows[0].revision});
     }
+    if(b.action==='update_video'){
+     if((!cfg.isolated&&!cfg.client)||env.ROOTED_VIDEO_EDIT_ENABLED!=='true')return reply(404,{ok:false,error:'Video editing is unavailable here.'});
+     const token=tokenFrom(req),user=await authorized(token);if(!user)return reply(401,{ok:false,error:'Sign in required.'});
+     const input=draftInput({...b,kind:'video'}),layout=normalizeBlogLayout(b.blog_layout);
+     if(!input||!layout||!ownBlogAssets(layout,user)||layout.blocks.length>1||layout.blocks.some(x=>x.type!=='video'||!x.asset)||typeof b.id!=='string'||!UUID.test(b.id)||!Number.isSafeInteger(b.revision)||b.revision<1||b.revision>=2147483647)return reply(400,{ok:false,error:'Invalid video draft.'});
+     const path='/rest/v1/studio_drafts?id=eq.'+b.id+'&author_id=eq.'+user.id+'&kind=eq.video&revision=eq.'+b.revision+'&archived_at=is.null'+(cfg.isolated?'&published_at=is.null':'');
+     const existing=await call(path+'&select=id,media_url',{headers:{Authorization:'Bearer '+token}});
+     const current=existing.ok?await existing.json():null;
+     if(!Array.isArray(current)||current.length!==1)return reply(409,{ok:false,error:'This draft changed. Open it again before saving.'});
+     if((current[0].media_url??null)!==input.media_url)return reply(422,{ok:false,error:'To change the external media link, save a new video draft.'});
+     const r=await call(path,{method:'PATCH',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',Prefer:'return=representation'},body:JSON.stringify({title:input.title,body:input.body,blog_layout:layout,revision:b.revision+1})});
+     if(!r.ok)return reply(503,{ok:false,error:'Video draft could not be saved.'});
+     const rows=await r.json();if(!Array.isArray(rows)||rows.length!==1)return reply(409,{ok:false,error:'This draft changed. Open it again before saving.'});
+     return reply(200,{ok:true,id:rows[0].id,revision:rows[0].revision});
+    }
     if(b.action==='save_draft'){
      const token=tokenFrom(req),user=await authorized(token);if(!user)return reply(401,{ok:false,error:'Sign in required.'});
      const input=draftInput(b);if(!input)return reply(400,{ok:false,error:'Invalid draft.'});
-     if((cfg.isolated||cfg.client)&&input.kind==='blog'&&b.blog_layout!==undefined){const layout=normalizeBlogLayout(b.blog_layout);if(!layout||!ownBlogAssets(layout,user))return reply(400,{ok:false,error:'Check your content blocks and media links.'});input.blog_layout=layout;}
+     if(input.kind==='video'&&b.blog_layout?.blocks?.length&&!cfg.isolated&&!cfg.client)return reply(404,{ok:false,error:'Private video uploads are unavailable here.'});
+     if((cfg.isolated||cfg.client)&&['blog','video'].includes(input.kind)&&b.blog_layout!==undefined){const layout=normalizeBlogLayout(b.blog_layout);if(!layout||!ownBlogAssets(layout,user)||(input.kind==='video'&&(layout.blocks.length>1||layout.blocks.some(x=>x.type!=='video'||!x.asset))))return reply(400,{ok:false,error:'Check your content blocks and media links.'});input.blog_layout=layout;}
      const r=await call('/rest/v1/studio_drafts',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',Prefer:'return=representation'},body:JSON.stringify(input)});
      if(!r.ok)return reply(503,{ok:false,error:'Draft was not saved.'});
      const rows=await r.json();if(!Array.isArray(rows)||rows.length!==1)return reply(503,{ok:false,error:'Draft receipt unavailable.'});
@@ -285,7 +302,7 @@ export function createHandler({env=process.env,request=fetch,now=Date.now}={}){
     res.setHeader('Location',url.href);res.setHeader('Referrer-Policy','no-referrer');res.status(302);return res.end();
    }
    if(tab==='profile')return reply(200,{ok:true,profile:{name:typeof user.user_metadata?.rooted_display_name==='string'?user.user_metadata.rooted_display_name:'',bio:typeof user.user_metadata?.rooted_bio==='string'?user.user_metadata.rooted_bio:'',photo:validPhoto?'/api/admin-records?tab=profile_photo&v='+encodeURIComponent(photoAsset.split('/').pop()):null,email:user.email,role:user.app_metadata.rooted_admin_role}});
-   if(tab==='session')return reply(200,{ok:true,role:user.app_metadata.rooted_admin_role,scope:cfg.isolated?'test':cfg.client?'client':'admin-preview',team:cfg.team,publicBlog:cfg.client&&env.ROOTED_STUDIO_PUBLIC_BLOG==='true',memberPublishing:cfg.client&&(env.ROOTED_MEMBER_ENABLED==='true'&&env.ROOTED_MEMBER_PUBLISHING==='true'),memberDelivery:cfg.client&&(env.ROOTED_MEMBER_ENABLED==='true'&&env.ROOTED_MEMBER_PUBLISHING==='true')&&env.ROOTED_MEMBER_EMAIL_ENABLED==='true'});
+   if(tab==='session')return reply(200,{ok:true,role:user.app_metadata.rooted_admin_role,videoEdit:(cfg.client||cfg.isolated)&&env.ROOTED_VIDEO_EDIT_ENABLED==='true',scope:cfg.isolated?'test':cfg.client?'client':'admin-preview',team:cfg.team,publicBlog:cfg.client&&env.ROOTED_STUDIO_PUBLIC_BLOG==='true',memberPublishing:cfg.client&&(env.ROOTED_MEMBER_ENABLED==='true'&&env.ROOTED_MEMBER_PUBLISHING==='true'),memberDelivery:cfg.client&&(env.ROOTED_MEMBER_ENABLED==='true'&&env.ROOTED_MEMBER_PUBLISHING==='true')&&env.ROOTED_MEMBER_EMAIL_ENABLED==='true'});
    if(tab==='member_publications'||tab==='member_comments'){
     if(!cfg.client||(env.ROOTED_MEMBER_ENABLED!=='true'||env.ROOTED_MEMBER_PUBLISHING!=='true'))return reply(404,{ok:false});
     if(tab==='member_publications'&&user.app_metadata.rooted_admin_role!=='owner')return reply(403,{ok:false,error:'Owner access required.'});
@@ -336,8 +353,8 @@ export function createHandler({env=process.env,request=fetch,now=Date.now}={}){
    }
    if(tab==='drafts'){
     const kind=req.query?.kind;if(!KINDS.has(kind))return reply(400,{ok:false});
-    const lifecycle=(cfg.isolated||cfg.client)&&kind==='blog',memberDraft=cfg.client&&(env.ROOTED_MEMBER_ENABLED==='true'&&env.ROOTED_MEMBER_PUBLISHING==='true')&&['blog','video','podcast'].includes(kind);
-    const r=await call('/rest/v1/studio_drafts?select=id,kind,title,body,media_url,created_at'+(lifecycle||memberDraft?',revision,blog_layout':'')+'&kind=eq.'+kind+(lifecycle||memberDraft?'&archived_at=is.null'+(cfg.isolated?'&published_at=is.null':''):'')+'&order=created_at.desc,id.desc&limit=50',{headers:{Authorization:'Bearer '+token}});
+    const lifecycle=(cfg.isolated||cfg.client)&&['blog','video'].includes(kind),memberDraft=cfg.client&&(env.ROOTED_MEMBER_ENABLED==='true'&&env.ROOTED_MEMBER_PUBLISHING==='true')&&['blog','video','podcast'].includes(kind);
+    const r=await call('/rest/v1/studio_drafts?select=id,kind,title,body,media_url,created_at'+(lifecycle||memberDraft?',revision,blog_layout':'')+'&kind=eq.'+kind+(kind==='video'?'&author_id=eq.'+user.id:'')+(lifecycle||memberDraft?'&archived_at=is.null'+(cfg.isolated?'&published_at=is.null':''):'')+'&order=created_at.desc,id.desc&limit=50',{headers:{Authorization:'Bearer '+token}});
     if(!r.ok)return reply(503,{ok:false,error:'Drafts unavailable.'});
     const rows=await r.json();return Array.isArray(rows)?reply(200,{ok:true,rows}):reply(503,{ok:false});
    }
