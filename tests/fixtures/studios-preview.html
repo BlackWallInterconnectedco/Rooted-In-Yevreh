@@ -20,7 +20,7 @@ function open(tab){
  for(const b of [creatorTab,socialTab]){if(b===socialTab?tab==='Social Studio':tab!=='Social Studio')b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}
  if(tab==='Social Studio')dispose=mountSocialStudio({view,api,esc,isCurrent});
  else if(tab==='Video Post'){
-  dispose=mountVideoStudio({view,api,esc,role:'owner',scope:'test',canEdit:true,open,isCurrent});
+  dispose=mountVideoStudio({view,api,esc,role:'owner',scope:'test',canEdit:true,open,isCurrent,demoExportSource:async(url,signal)=>{const sample=location.origin+'/tests/fixtures/studio-preview.webm';if(url!==sample)return null;const r=await fetch(sample,{signal});if(!r.ok)throw Error('Sample video not available.');return new File([await r.blob()],'sample.webm',{type:'video/webm'});}});
   if(location.protocol==='https:')loadDemo();
  }else{
   openEditor({view,tab:tab==='Video story'?'Creator Studio':tab,initialVideoStory:tab==='Video story',run,currentGeneration:()=>generation,role:'owner',api,esc,button,open,studioScope:'test',onCleanup:fn=>{dispose=fn;}}).catch(err=>{if(isCurrent())view.textContent='Preview error: '+err.message;});

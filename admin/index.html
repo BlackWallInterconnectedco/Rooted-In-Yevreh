@@ -171,7 +171,7 @@ function setLive(value,userRole=null,features={}){
  cleanupAddon();resetSocialStudio();sessionEpoch++;generation++;live=value&&['owner','support'].includes(userRole);role=live?userRole:null;studioScope=features.scope||'test';videoEditAvailable=features.videoEdit===true;teamAvailable=features.team===true;publicBlogAvailable=features.publicBlog===true;memberPublishingAvailable=features.memberPublishing===true;memberDeliveryAvailable=features.memberDelivery===true;active='Overview';
  mode.textContent=live?'Authenticated · private drafts':'Signed out · secure sign-in required';
  access.textContent=live?'Sign out':'Secure sign in';
- if(live){open(new URLSearchParams(location.search).get('view')==='studio'?'Creator Studio':'Overview');return;} nav.hidden=true;nav.replaceChildren();loginView();
+ if(live){open(({studio:'Creator Studio',social:'Social Studio'})[new URLSearchParams(location.search).get('view')]||'Overview');return;} nav.hidden=true;nav.replaceChildren();loginView();
 }
 function loginView(){
  const current=++generation;notice.textContent='';

@@ -1,3 +1,4 @@
+import {handleSocial} from '../lib/social-connections.mjs';
 import {randomUUID} from 'node:crypto';
 import {normalizeBlogLayout,blogAssetPattern} from '../assets/blog-layout.mjs';
 // Creator Studio: owner-only records and author-owned drafts. No service-role credential.
@@ -68,6 +69,11 @@ export function createHandler({env=process.env,request=fetch,now=Date.now}={}){
     if(!sameOrigin(req))return reply(403,{ok:false});
     if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))return reply(415,{ok:false});
     const b=jsonBody(req);if(!b)return reply(400,{ok:false});
+    if(['social_begin','social_finish','social_disconnect'].includes(b.action)){
+     if(!cfg.isolated&&!cfg.client)return reply(404,{ok:false});
+     const token=tokenFrom(req),user=await authorized(token);if(!user)return reply(401,{ok:false,error:'Sign in required.'});
+     return await handleSocial({action:b.action,body:b,req,res,env,user,token,call,request,now});
+    }
     if(b.action==='logout'){
      const token=tokenFrom(req);res.setHeader('Set-Cookie',cookie('',0));
      if(token){try{await call('/auth/v1/logout?scope=local',{method:'POST',headers:{Authorization:'Bearer '+token}});}catch{}}
@@ -288,6 +294,7 @@ export function createHandler({env=process.env,request=fetch,now=Date.now}={}){
    const token=tokenFrom(req),user=await authorized(token);
    if(!user)return reply(401,{ok:false,error:'Sign in required.'});
    const tab=req.query?.tab;
+   if(tab==='social_status'){if(!cfg.isolated&&!cfg.client)return reply(404,{ok:false});return await handleSocial({action:'social_status',req,res,env,user,token,call,request,now});}
    const photoAsset=user.user_metadata?.rooted_profile_photo;
    const validPhoto=typeof photoAsset==='string'&&blogAssetPattern.test(photoAsset)&&photoAsset.startsWith(user.id+'/')&&/\.(jpg|png|webp)$/i.test(photoAsset);
    if(tab==='profile_photo'){

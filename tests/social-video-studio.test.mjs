@@ -11,8 +11,8 @@ function setup({options={},cookie=true,rows=[{id:draft,revision:2,media_url:null
  const calls=[];const route=createHandler({env:{...env,...options},request:async(url,req)=>{calls.push({url,req});if(url.endsWith('/user'))return Response.json({id:user,email_confirmed_at:'2026-01-01',app_metadata:{rooted_admin_role:'owner'}});if(url.includes('user_roles'))return Response.json([{role:'admin'}]);if(url.includes('studio_drafts'))return Response.json(rows);throw Error('unexpected route');}});
  return {calls,async run(body,query={tab:'session'}){const out={};await route({method:body?'POST':'GET',body,query,headers:{host,origin:'https://'+host,'content-type':'application/json',cookie:cookie?'__Host-rooted-studio=a.b.c':''}},{setHeader(){},status(n){out.status=n;return this;},json(data){out.data=data;}});return out;}};
 }
-test('social planner uses six known destinations, rejects empty, expired, and private-link plans',()=>{
- assert.equal(channels.length,6);assert.equal(new Set(channels.map(c=>c.id)).size,6);
+test('social planner uses only Yolanda’s two social destinations, rejects empty, expired, and private-link plans',()=>{
+ assert.deepEqual(channels.map(c=>c.id),['facebook','instagram']);
  const plan={caption:'hello',choices:['facebook'],overrides:{},planned:''};
  assert.equal(validatePlan(plan),'');assert.match(validatePlan({...plan,choices:[]}),/channel/);assert.match(validatePlan({...plan,planned:'2020-01-01'}),/future/);
  assert.ok(hasProtectedLink('https://preview.vercel.app/post'));assert.ok(hasProtectedLink('https://example.com/file?token=abc'));
@@ -52,4 +52,12 @@ test('private uploads validate the exact isolated signed path and refuse altered
  assert.equal(await uploadPrivateVideo(file,'test',async()=>({asset,url}),request),asset);
  await assert.rejects(uploadPrivateVideo(file,'test',async()=>({asset,url:url.replace('vepavlocemglitiwnlai','evil')}),request),/verified/);
  assert.equal(sent,1);
+});
+
+test('account connection endpoints remain disabled without provider configuration, and require authenticated access',async()=>{
+ const h=setup();const result=await h.run(null,{tab:'social_status'});
+ assert.equal(result.status,200);assert.equal(result.data.publishing,false);assert.ok(result.data.accounts.every(x=>x.configured===false));
+ assert.equal((await h.run({action:'social_begin',provider:'facebook'})).status,409);
+ assert.equal((await setup({cookie:false}).run({action:'social_begin',provider:'facebook'})).status,401);
+ assert.equal((await setup({cookie:false}).run({action:'social_finish',code:'abc',state:'wrong'})).status,401);
 });

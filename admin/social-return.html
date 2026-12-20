@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><title>Rooted — Social authorization</title><link rel="stylesheet" href="/assets/admin-react-base.css"></head><body><main class="main" style="max-width:620px;margin:auto;padding:24px"><section class="panel"><h1>Social Studio authorization</h1><p id="result" role="status">Checking the authorization with Rooted…</p><a href="/admin/?view=social">Return to Social Studio</a></section></main><script type="module">
+const q=new URLSearchParams(location.search), state=q.get('state'),code=q.get('code'),error=q.get('error');
+history.replaceState(null,'',location.pathname);
+const out=document.querySelector('#result');
+if(error||!code||!state){out.textContent='Authorization was canceled or incomplete. Return to Social Studio to try again.';}
+else try {
+ const r=await fetch('/api/admin-records',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'social_finish',code,state})});
+ const result=await r.json();out.textContent=r.ok&&result.ok?'Account authorization saved. Direct publishing is not enabled until delivery has been verified.':result.error||'Authorization could not be saved. Sign in and start again.';
+} catch{out.textContent='Authorization could not be completed. Return to Social Studio and start again.';}
+</script></body></html>
