@@ -6,7 +6,7 @@ const creatorTabs=new Set(['Creator Studio','Video Post','Video story','Podcast'
 const visitorTabs=new Set(['Meetings','Messages','Subscribers']);
 const ownerTabs=new Set([...visitorTabs,'Publishing','Communications','Social Studio']);
 const draftTabs=creatorTabs;
-let active='Overview',live=false,role=null,studioScope='test',videoEditAvailable=false,teamAvailable=false,publicBlogAvailable=false,generation=0,sessionEpoch=0,logoutUnconfirmed=false;const nav=document.querySelector('#nav'),view=document.querySelector('#view'),notice=document.querySelector('#notice');
+let active='Overview',live=false,role=null,studioScope='test',videoEditAvailable=false,videoLifecycleAvailable=false,teamAvailable=false,publicBlogAvailable=false,generation=0,sessionEpoch=0,logoutUnconfirmed=false;const nav=document.querySelector('#nav'),view=document.querySelector('#view'),notice=document.querySelector('#notice');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const button=(label,tab)=>'<button class="secondary" data-go="'+esc(tab)+'">'+esc(label)+'</button>';
 function open(tab){
@@ -120,7 +120,7 @@ async function render(){
  const tab=active,run=generation;
  try{
   if(tab==='Social Studio')dispose=mountSocialStudio({view,api,esc,isCurrent:()=>generation===run});
-  else if(tab==='Video Post')dispose=mountVideoStudio({view,api,esc,role,scope:studioScope,canEdit:videoEditAvailable,open,isCurrent:()=>generation===run});
+  else if(tab==='Video Post')dispose=mountVideoStudio({view,api,esc,role,scope:studioScope,canEdit:videoEditAvailable,canArchive:videoLifecycleAvailable,open,isCurrent:()=>generation===run});
   else if(draftTabs.has(tab)){
    view.innerHTML='<p role="status">Loading Creator Studio…</p>';
    const [{openEditor}]=await Promise.all([import('/assets/admin-react-editor.mjs'),editorStyles()]);
@@ -156,7 +156,7 @@ async function api(params,body){
  return data;
 }
 function setLive(value,userRole=null,features={}){
- cleanupView();resetSocialStudio();sessionEpoch++;generation++;live=value&&['owner','support'].includes(userRole);role=live?userRole:null;studioScope=features.scope||'test';videoEditAvailable=features.videoEdit===true;teamAvailable=features.team===true;publicBlogAvailable=features.publicBlog===true;active='Overview';
+ cleanupView();resetSocialStudio();sessionEpoch++;generation++;live=value&&['owner','support'].includes(userRole);role=live?userRole:null;studioScope=features.scope||'test';videoEditAvailable=features.videoEdit===true;videoLifecycleAvailable=features.videoLifecycle===true;teamAvailable=features.team===true;publicBlogAvailable=features.publicBlog===true;active='Overview';
  mode.textContent=live?'Authenticated · private drafts':'Signed out · secure sign-in required';
  access.textContent=live?'Sign out':'Secure sign in';
  if(live){open(({studio:'Creator Studio',social:'Social Studio'})[new URLSearchParams(location.search).get('view')]||'Overview');return;} nav.hidden=true;nav.replaceChildren();loginView();

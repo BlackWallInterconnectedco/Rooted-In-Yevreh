@@ -13,6 +13,29 @@ export function fitVideo(width,height,sourceWidth,sourceHeight){
  const scale=Math.min(width/sourceWidth,height/sourceHeight),w=sourceWidth*scale,h=sourceHeight*scale;
  return {x:(width-w)/2,y:(height-h)/2,w,h};
 }
+// Render optional caption as content, not a playback control. Break long words to keep it within frame.
+export function captionLines(text,measure,maxWidth,maxLines=4){
+ const clean=String(text??'').trim().slice(0,240);if(!clean)return [];
+ const lines=[];let line='';
+ for(const word of clean.split(/\s+/)){
+  const combined=line?line+' '+word:word;
+  if(measure(combined)<=maxWidth){line=combined;continue;}
+  if(line){lines.push(line);line='';}
+  for(const c of Array.from(word)){if(line&&measure(line+c)>maxWidth){lines.push(line);line='';}line+=c;}
+ }
+ if(line)lines.push(line);
+ if(lines.length>maxLines){const truncated=lines.slice(0,maxLines);let last=truncated[maxLines-1];while(last&&measure(last+'…')>maxWidth)last=last.slice(0,-1);truncated[maxLines-1]=last+'…';return truncated;}
+ return lines;
+}
+function drawCaption(ctx,text,width,height){
+ if(!text?.trim())return;
+ const size=Math.max(18,Math.round(Math.min(width,height)*.043)),lineHeight=size*1.3;
+ ctx.font='600 '+size+'px system-ui, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+ const lines=captionLines(text,s=>ctx.measureText(s).width,width*.82),padding=size*.5;
+ if(!lines.length)return;const panelHeight=lines.length*lineHeight+padding*2,y=height-Math.max(size*2,height*.1)-panelHeight;
+ ctx.fillStyle='rgba(5,11,23,.76)';ctx.fillRect(width*.06,y,width*.88,panelHeight);ctx.fillStyle='#fff';
+ lines.forEach((line,i)=>ctx.fillText(line,width/2,y+padding+(i+.5)*lineHeight));
+}
 export function exportFormat(Recorder=globalThis.MediaRecorder){
  if(!Recorder?.isTypeSupported)return null;
  return ['video/mp4;codecs=avc1.42001f,mp4a.40.2','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(t=>Recorder.isTypeSupported(t))||null;
@@ -41,7 +64,7 @@ export async function renderEditedVideo(file,settings,{signal,onProgress=()=>{}}
   canvas.width=width;canvas.height=height;const ctx=canvas.getContext('2d',{alpha:false});
   if(!ctx)throw Error('Video canvas unavailable.');
   const box=fitVideo(width,height,video.videoWidth,video.videoHeight);
-  const draw=()=>{ctx.fillStyle='#050b17';ctx.fillRect(0,0,width,height);ctx.drawImage(video,box.x,box.y,box.w,box.h);};
+  const draw=()=>{ctx.fillStyle='#050b17';ctx.fillRect(0,0,width,height);ctx.drawImage(video,box.x,box.y,box.w,box.h);drawCaption(ctx,settings.caption,width,height);};
   if(Math.abs(video.currentTime-start)>.005){video.currentTime=start;await waitFor(video,'seeked',{signal});}
   if(video.readyState<2)await waitFor(video,'loadeddata',{signal});
   draw();
@@ -61,7 +84,7 @@ export async function renderEditedVideo(file,settings,{signal,onProgress=()=>{}}
    recorder.onstop=()=>{if(failed)reject(failed);else if(!bytes)reject(Error('No output was recorded.'));else resolve(new Blob(chunks,{type:type.startsWith('video/mp4')?'video/mp4':'video/webm'}));};
    timeout=setTimeout(()=>fail(Error('Export timed out. Keep this tab open while exporting.')),Math.ceil((seconds+30)*1000));
    const tick=()=>{if(failed||recorder.state==='inactive')return;try{draw();onProgress(Math.min(1,Math.max(0,(video.currentTime-start)/seconds)));if(video.currentTime>=end-.025||video.ended){video.pause();recordStopped=performance.now();recorder.stop();return;}animation=requestAnimationFrame(tick);}catch{fail(Error('Video rendering failed.'));}};
-   if(signal?.aborted){reject(Error('Export canceled.'));return;}recordStarted=performance.now();recorder.start(250);video.play().then(()=>{animation=requestAnimationFrame(tick);},()=>fail(Error('The browser would not play the selected video.')));
+   if(signal?.aborted){reject(Error('Export canceled.'));return;}video.play().then(()=>{if(failed||signal?.aborted){fail(Error('Export canceled.'));return;}try{draw();recordStarted=performance.now();recorder.start(250);animation=requestAnimationFrame(tick);}catch{fail(Error('The browser could not start video encoding.'));}},()=>fail(Error('The browser would not play the selected video.')));
   });
   const ext=blob.type==='video/mp4'?'mp4':'webm';
   const output=ext==='webm'?patchRecordedWebm(new Uint8Array(await blob.arrayBuffer()),Math.max(.25,Math.min(seconds+.25,(recordStopped-recordStarted)/1000||seconds))):blob;

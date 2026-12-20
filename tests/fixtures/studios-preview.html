@@ -1,15 +1,17 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Rooted in Yevreh — Studio add-ons preview</title><link rel="stylesheet" href="/assets/admin-react-base.css"><link rel="stylesheet" href="/assets/rooted-studios.css"><link rel="stylesheet" href="/assets/admin-react-editor.css"></head>
-<body><p style="text-align:center;padding:8px;background:#292337;color:#fff;margin:0">Isolated visual preview · fictional data only · no account connection or publishing</p><div class="shell"><aside class="rail"><div class="brand"><img src="/gold_tree_and_rooted_in_yevreh_logo.webp" alt="Rooted in Yevreh"><p>He Will Create</p></div><div class="eyebrow">Creator Studio</div><nav class="nav" aria-label="Studio preview"><button id="creatorTab">Creator Studio</button><button id="socialTab">Social Studio</button></nav></aside><main class="main"><header class="top"><span class="eyebrow">Rooted in Yevreh / Administration</span><span class="preview">Synthetic preview</span></header><section id="view"></section></main></div>
+<body><p style="text-align:center;padding:8px;background:#292337;color:#fff;margin:0">Isolated visual preview · fictional data only · session-only sample drafts and files · no actual database, account connection or publishing</p><div class="shell"><aside class="rail"><div class="brand"><img src="/gold_tree_and_rooted_in_yevreh_logo.webp" alt="Rooted in Yevreh"><p>He Will Create</p></div><div class="eyebrow">Creator Studio</div><nav class="nav" aria-label="Studio preview"><button id="creatorTab">Creator Studio</button><button id="socialTab">Social Studio</button></nav></aside><main class="main"><header class="top"><span class="eyebrow">Rooted in Yevreh / Administration</span><span class="preview">Synthetic preview</span></header><section id="view"></section></main></div>
 <script type="module">
 import {mountSocialStudio} from '/assets/social-studio.mjs';
 import {mountVideoStudio} from '/assets/video-studio.mjs';
 import {openEditor} from '/assets/admin-react-editor.mjs';
 const view=document.querySelector('#view'),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const assets=new Map(),fixtureOwner='11111111-1111-4111-8111-111111111111';
+const uploadAsset=async(file,cover)=>{const id=fixtureOwner+'/'+crypto.randomUUID()+'.'+(cover?'jpg':file.type==='video/mp4'?'mp4':'webm');assets.set(id,URL.createObjectURL(file));return id;};
 const rows=[{id:'preview-video-1',kind:'video',title:'A New Season',body:'Embracing growth, faith, and creativity.',revision:1}];
 const api=async(params,body)=>{
- if(!body)return {ok:true,rows:params?.tab==='drafts'?rows.filter(d=>d.kind===params.kind):[]};
- if(body.action==='save_draft'){const draft={...body,id:'preview-video-'+(rows.length+1),revision:1};rows.unshift(draft);return {ok:true,draft};}
- if(body.action==='update_video'){const draft=rows.find(d=>d.id===body.id);if(!draft)throw Error('Fixture missing.');Object.assign(draft,body,{revision:draft.revision+1});return {ok:true,id:draft.id,revision:draft.revision};}
+ if(!body)return {ok:true,rows:params?.tab==='drafts'?rows.filter(d=>d.kind===params.kind&&!d.archived_at):[]};
+ if(body.action==='save_draft'){const draft={...body,id:body.id||'preview-video-'+(rows.length+1),revision:1};rows.unshift(draft);return {ok:true,draft};}
+ if(body.action==='update_video'||body.action==='archive_video'){const draft=rows.find(d=>d.id===body.id&&!d.archived_at&&d.revision===body.revision);if(!draft)throw Error('Fixture missing or changed.');Object.assign(draft,body.action==='archive_video'?{archived_at:new Date().toISOString()}:body,{revision:draft.revision+1});return {ok:true,id:draft.id,revision:draft.revision};}
  throw Error('Private upload is not available in the visual fixture. Local video preview works without uploading.');
 };
 let dispose,generation=0;
@@ -20,7 +22,7 @@ function open(tab){
  for(const b of [creatorTab,socialTab]){if(b===socialTab?tab==='Social Studio':tab!=='Social Studio')b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}
  if(tab==='Social Studio')dispose=mountSocialStudio({view,api,esc,isCurrent});
  else if(tab==='Video Post'){
-  dispose=mountVideoStudio({view,api,esc,role:'owner',scope:'test',canEdit:true,open,isCurrent,demoExportSource:async(url,signal)=>{const sample=location.origin+'/tests/fixtures/studio-preview.webm';if(url!==sample)return null;const r=await fetch(sample,{signal});if(!r.ok)throw Error('Sample video not available.');return new File([await r.blob()],'sample.webm',{type:'video/webm'});}});
+  dispose=mountVideoStudio({view,api,esc,role:'owner',scope:'test',canEdit:true,canArchive:true,open,isCurrent,uploadAsset,resolveAsset:id=>assets.get(id),demoExportSource:async(url,signal)=>{const sample=location.origin+'/tests/fixtures/studio-preview.webm';if(url!==sample)return null;const r=await fetch(sample,{signal});if(!r.ok)throw Error('Sample video not available.');return new File([await r.blob()],'sample.webm',{type:'video/webm'});}});
   if(location.protocol==='https:')loadDemo();
  }else{
   openEditor({view,tab:tab==='Video story'?'Creator Studio':tab,initialVideoStory:tab==='Video story',run,currentGeneration:()=>generation,role:'owner',api,esc,button,open,studioScope:'test',onCleanup:fn=>{dispose=fn;}}).catch(err=>{if(isCurrent())view.textContent='Preview error: '+err.message;});
