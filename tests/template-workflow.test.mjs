@@ -5,15 +5,15 @@ import {readFileSync} from 'node:fs';const html=readFileSync(new URL('../admin/i
 const script=html.slice(html.indexOf('async function persistentEditor()'),html.indexOf("document.addEventListener('click'",html.indexOf('async function persistentEditor()')));
 test('Rooted templates round-trip as finished layouts and support a blank design',()=>{assert.equal(BLOG_TEMPLATES.length,5);for(const t of BLOG_TEMPLATES){const n=normalizeBlogLayout(blogTemplateDefaults(t.id));assert.equal(n.template,t.id);assert.equal(n.templateCover,Boolean(t.art));const output=renderBlogPost({title:'Example',body:'Words',blog_layout:n});if(t.art)assert.ok(output.includes(t.art));else assert.doesNotMatch(output,/<header/);} });
 test('custom uploaded cover overrides starter art and newsletter still uses no background video',()=>{const b=blogTemplateDefaults('reflection');b.blocks=[{type:'video',url:'https://example.test/cover.mp4'}];b.hero={index:0,ratio:'wide',kicker:'Original'};const p={title:'Test',body:'Copy',blog_layout:b};const article=renderBlogPost(p);assert.match(article,/data-blog-motion/);assert.doesNotMatch(article,/faith_in_the_everyday/);assert.doesNotMatch(renderBlogPost(p,{email:true}),/<video/);});
-function harness(posts=[],search=''){
- const els=new Map(),requests=[];
+function harness(posts=[],search='',entry='Creator Studio'){
+ const els=new Map(),requests=[],routes=[];
  const Q=k=>{if(!els.has(k))els.set(k,{id:k.replace(/^#/,''),hidden:false,disabled:false,files:[],value:'',textContent:'',innerHTML:'',dataset:{},querySelector:Q,querySelectorAll:()=>[],addEventListener(n,fn){this["on"+n]=fn;},replaceChildren(){this.innerHTML='';},setAttribute(){},focus(){},click(){this.onclick?.()},reset(){}});return els.get(k)};
  const doc={querySelector:Q,getElementById:id=>Q('#'+id)};
  class WebForm{constructor(){} append(){} *[Symbol.iterator](){yield ['title',Q('[name=title]').value];yield ['body',Q('[name=body]').value];}}
  const api=async(q,b)=>{requests.push(b??q);if(b?.action==='save_draft')return {draft:{id:'draft-1',revision:1}};if(b?.action==='update_post'){const d=posts.find(p=>p.id===b.id);if(!d||d.revision!==b.revision)throw Object.assign(new Error('Stale post'),{status:409});Object.assign(d,{title:b.title,body:b.body,blog_layout:JSON.parse(JSON.stringify(b.blog_layout)),revision:b.revision+1});return {id:d.id,revision:d.revision};}if(b?.action==='update_blog')return {id:b.id,revision:b.revision+1};if(b?.action==='publish_blog')return {id:b.id,revision:b.revision+1};return {rows:q?.tab==='preview_blog'?posts.map(d=>({published_at:'2026-01-01T00:00:00.000Z',...d})):[]}};
- const exec=new Function('document','api','FormData','renderBlogPost','clearBlogMotion','bindBlogMotion','location','view','esc','normalizeBlogLayout','blogWritingColors','BLOG_TEMPLATES','blogTemplate','blogTemplateDefaults','window','storyParagraphs','storyPositionAt','renderBlogGlassBackdrop','bindBlogGlassMotion','getComputedStyle','reviewSchedule','scheduleLabel',`let active='Creator Studio',role='owner',generation=0;const button=(label,tab)=>'<button>'+label+'</button>';${script};return persistentEditor();`);
- const run=exec(doc,api,WebForm,renderBlogPost,()=>{},()=>{},{origin:'https://preview.example.com',search},Q('#view'),String,normalizeBlogLayout,blogWritingColors,BLOG_TEMPLATES,blogTemplate,blogTemplateDefaults,{confirm:()=>true},storyParagraphs,storyPositionAt,renderBlogGlassBackdrop,bindBlogGlassMotion,()=>({paddingLeft:"24",paddingRight:"24"}),reviewSchedule,scheduleLabel);
- return {Q,run,requests};
+ const exec=new Function('document','api','FormData','renderBlogPost','clearBlogMotion','bindBlogMotion','location','view','esc','normalizeBlogLayout','blogWritingColors','BLOG_TEMPLATES','blogTemplate','blogTemplateDefaults','window','storyParagraphs','storyPositionAt','renderBlogGlassBackdrop','bindBlogGlassMotion','getComputedStyle','reviewSchedule','scheduleLabel','entry','routes',`let active=entry,role='owner',generation=0;const button=(label,tab)=>'<button>'+label+'</button>';const open=tab=>routes.push(tab);${script};return persistentEditor();`);
+ const run=exec(doc,api,WebForm,renderBlogPost,()=>{},()=>{},{origin:'https://preview.example.com',search},Q('#view'),String,normalizeBlogLayout,blogWritingColors,BLOG_TEMPLATES,blogTemplate,blogTemplateDefaults,{confirm:()=>true},storyParagraphs,storyPositionAt,renderBlogGlassBackdrop,bindBlogGlassMotion,()=>({paddingLeft:"24",paddingRight:"24"}),reviewSchedule,scheduleLabel,entry,routes);
+ return {Q,run,requests,routes};
 }
 test('template gallery opens first, then preset canvas, preview, and back preserve text',async()=>{const t=harness();await t.run;assert.equal(t.Q('#blogCompose').hidden,true);assert.equal(t.Q('#templateGallery').hidden,false);assert.match(t.Q('#templateCards').innerHTML,/Sunday Reflection/);t.Q('#templateCards').onclick({target:{closest:()=>({dataset:{blogTemplate:'reflection'}})}});assert.equal(t.Q('#blogCompose').hidden,false);assert.match(t.Q('#canvasBackground').innerHTML,/faith_in_the_everyday/);t.Q('[name=title]').value='Existing words';t.Q('[name=body]').value='Keep this';t.Q('#showSite').onclick();assert.equal(t.Q('#blogReview').hidden,false);assert.match(t.Q('#articlePreview').innerHTML,/Existing words/);t.Q('#backToWriting').onclick();assert.equal(t.Q('[name=body]').value,'Keep this');assert.equal(t.Q('#blogCompose').hidden,false);});
 test('save retains the selected preset and live copy; preview publish first saves the selected design',async()=>{const t=harness();await t.run;t.Q('#templateCards').onclick({target:{closest:()=>({dataset:{blogTemplate:'scripture'}})}});t.Q('[name=title]').value='Keep the title';t.Q('[name=body]').value='Keep the copy';await t.Q('#savedDraft').onsubmit({preventDefault(){}});assert.equal(t.Q('[name=title]').value,'Keep the title');assert.equal(t.requests.find(x=>x.action==='save_draft').blog_layout.template,'scripture');t.Q('#showSite').onclick();await t.Q('#publishFromReview').onclick();assert.equal(t.requests.find(x=>x.action==='publish_blog').revision,1);assert.equal(t.requests.find(x=>x.action==='publish_blog').body,'Keep the copy');assert.equal(t.Q('#blogPublishedPane').hidden,false);});
@@ -218,11 +218,13 @@ test('test posts expose edit/remove, while scheduled posts appear under Drafts a
  await t.Q('#scheduledList').onclick(hit(scheduled.id,'unschedule'));
  assert.ok(t.requests.some(r=>r.action==='cancel_schedule'&&r.id===scheduled.id));
 });
-test('Video and Quote start inside the same Creator Studio canvas',async()=>{
+test('Creator Studio has one Video post entry, Quote still starts in the canvas, and video-story design is retained',async()=>{
  const t=harness();await t.run;t.Q('#createQuote').onclick();assert.equal(t.Q('#blogCompose').hidden,false);
  assert.equal(t.Q('#draftFormHeading').textContent,'Create a quote post');
- t.Q('#createVideo').onclick();assert.equal(t.Q('#draftFormHeading').textContent,'Create a video post');
- assert.match(t.Q('#canvasBackground').innerHTML,/behind_the_mic/);
+ t.Q('#createVideo').onclick();assert.deepEqual(t.routes,['Video Post']);
+ assert.doesNotMatch(t.Q('#view').innerHTML,/Video Studio/);
+ const story=harness([],'','Video story');await story.run;assert.equal(story.Q('#draftFormHeading').textContent,'Create a video post');
+ assert.equal(story.Q('#blogCompose').hidden,false);assert.match(story.Q('#canvasBackground').innerHTML,/behind_the_mic/);
 });
 test('reader offers direct links to Studio and Dashboard',()=>{
  const reader=readFileSync(new URL('../blog/index.html',import.meta.url),'utf8');
@@ -257,4 +259,29 @@ test('template entry and typing do not load the saved lists or redraw the cover'
  t.Q('[name=body]').value='A paragraph';t.Q('[name=body]').oninput();assert.equal(t.requests.length,0);
  await t.Q('#goTestPosts').onclick();assert.deepEqual(t.requests.map(r=>r.tab),['preview_blog']);
  await t.Q('#goDrafts').onclick();assert.deepEqual(t.requests.map(r=>r.tab),['preview_blog','drafts','preview_blog']);
+});
+
+test('both admin navigation implementations keep Social Studio separate and select Creator Studio for video routes',()=>{
+ const react=readFileSync(new URL('../assets/admin-react-start.mjs',import.meta.url),'utf8');
+ for(const source of [html,react]){
+  const declarations=source.match(/const tabs=\[[^\n]+\];\nconst creatorTabs=new Set\([^\n]+\);/)[0];
+  const openFunction=source.slice(source.indexOf('function open(tab){'),source.indexOf('async function settings(){'));
+  const run=new Function(`${declarations}
+    let live=true,role='owner',generation=0,active='',publicBlogAvailable=true,memberPublishingAvailable=true;
+    const ownerTabs=new Set(['Social Studio']),nav={},notice={};
+    const cleanupAddon=()=>{},cleanupView=()=>{},render=()=>{};
+    ${openFunction}
+    return {tabs,open,nav,get active(){return active;},editor(){role='editor';}};
+  `)();
+  assert.ok(run.tabs.includes('Creator Studio'));assert.ok(run.tabs.includes('Social Studio'));assert.ok(!run.tabs.includes('Videos'));assert.ok(!run.tabs.includes('Video Post'));
+  run.open('Video Post');assert.equal(run.active,'Video Post');assert.match(run.nav.innerHTML,/data-go="Creator Studio" aria-current="page"/);assert.doesNotMatch(run.nav.innerHTML,/data-go="Social Studio" aria-current/);
+  run.open('Video story');assert.equal(run.active,'Video story');assert.match(run.nav.innerHTML,/data-go="Creator Studio" aria-current="page"/);
+  run.open('Social Studio');assert.match(run.nav.innerHTML,/data-go="Social Studio" aria-current="page"/);
+  run.editor();run.open('Creator Studio');run.open('Social Studio');assert.equal(run.active,'Creator Studio');
+  run.open('Videos');assert.equal(run.active,'Video Post');
+ }
+ const editor=readFileSync(new URL('../assets/admin-react-editor.mjs',import.meta.url),'utf8');
+ assert.match(editor,/id="createVideo">Video post/);assert.match(editor,/open\('Video Post'\)/);assert.doesNotMatch(editor,/button\('Video Studio','Videos'\)/);
+ const fixture=readFileSync(new URL('./fixtures/studios-preview.html',import.meta.url),'utf8');
+ assert.match(fixture,/open\('Creator Studio'\);\s*<\/script>/);assert.match(fixture,/import \{openEditor\}/);assert.doesNotMatch(fixture,/>Videos<\/button>/);
 });

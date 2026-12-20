@@ -1,8 +1,8 @@
 import {mountSocialStudio,resetSocialStudio} from '/assets/social-studio.mjs';
 import {mountVideoStudio} from '/assets/video-studio.mjs';
 import {editorialTimeZone,reviewSchedule,scheduleLabel} from '/assets/editorial-schedule.mjs';
-const tabs=['Overview','Meetings','Messages','Subscribers','Creator Studio','Videos','Social Studio','Publishing','Communications','Settings'];
-const creatorTabs=new Set(['Creator Studio','Videos','Podcast','Website profile']);
+const tabs=['Overview','Meetings','Messages','Subscribers','Creator Studio','Social Studio','Publishing','Communications','Settings'];
+const creatorTabs=new Set(['Creator Studio','Video Post','Video story','Podcast','Website profile']);
 const visitorTabs=new Set(['Meetings','Messages','Subscribers']);
 const ownerTabs=new Set([...visitorTabs,'Publishing','Communications','Social Studio']);
 const draftTabs=creatorTabs;
@@ -11,9 +11,10 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const button=(label,tab)=>'<button class="secondary" data-go="'+esc(tab)+'">'+esc(label)+'</button>';
 function open(tab){
  if(tab==='Blog')tab='Creator Studio';
+ if(tab==='Videos')tab='Video Post';
  if(!live||(!tabs.includes(tab)&&!creatorTabs.has(tab))||(role!=='owner'&&ownerTabs.has(tab)))return;
  cleanupView();generation++;active=tab;notice.textContent='';nav.hidden=false;
- nav.innerHTML=tabs.filter(t=>(t!=='Publishing'||publicBlogAvailable)&&(role==='owner'||!ownerTabs.has(t))).map(t=>'<button data-go="'+t+'" '+(t===tab||t==='Creator Studio'&&creatorTabs.has(tab)&&tab!=='Videos'?'aria-current="page"':'')+'>'+t+'</button>').join('');render();
+ nav.innerHTML=tabs.filter(t=>(t!=='Publishing'||publicBlogAvailable)&&(role==='owner'||!ownerTabs.has(t))).map(t=>'<button data-go="'+t+'" '+(t===tab||t==='Creator Studio'&&creatorTabs.has(tab)?'aria-current="page"':'')+'>'+t+'</button>').join('');render();
 }
 async function settings(){
  const run=generation;
@@ -119,12 +120,12 @@ async function render(){
  const tab=active,run=generation;
  try{
   if(tab==='Social Studio')dispose=mountSocialStudio({view,api,esc,isCurrent:()=>generation===run});
-  else if(tab==='Videos')dispose=mountVideoStudio({view,api,esc,role,scope:studioScope,canEdit:videoEditAvailable,open,isCurrent:()=>generation===run});
+  else if(tab==='Video Post')dispose=mountVideoStudio({view,api,esc,role,scope:studioScope,canEdit:videoEditAvailable,open,isCurrent:()=>generation===run});
   else if(draftTabs.has(tab)){
    view.innerHTML='<p role="status">Loading Creator Studio…</p>';
    const [{openEditor}]=await Promise.all([import('/assets/admin-react-editor.mjs'),editorStyles()]);
    if(run!==generation)return;
-   await openEditor({view,tab,run,currentGeneration:()=>generation,role,api,esc,button,open,studioScope,onCleanup:fn=>{dispose=fn;}});
+   await openEditor({view,tab:tab==='Video story'?'Creator Studio':tab,initialVideoStory:tab==='Video story',run,currentGeneration:()=>generation,role,api,esc,button,open,studioScope,onCleanup:fn=>{dispose=fn;}});
   }else if(tab==='Overview'||visitorTabs.has(tab)){
    const owner=role==='owner',test=studioScope==='test';
    view.innerHTML=tab==='Overview'?overviewHero()+'<p role="status">Loading dashboard…</p><div class="stack">'+button('Open Creator Studio','Creator Studio')+'</div>':'<h1>'+esc(tab)+'</h1><p role="status">Loading records…</p>';
