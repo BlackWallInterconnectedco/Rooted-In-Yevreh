@@ -19,7 +19,7 @@ function harness({config={},role='owner',actor=owner,member=true,noAsset=false,w
   if(url.includes('user_roles'))return Response.json([{role:role==='owner'?'admin':'editor'}]);
   if(url.includes('/object/info/authenticated/')){
    if(noAsset)return new Response(null,{status:404});
-   return Response.json({contentType:wrongMime?'image/png':url.endsWith('.mp4')?'video/mp4':'image/jpeg',size:1600});
+   return Response.json({content_type:wrongMime?'image/png':url.endsWith('.mp4')?'video/mp4':'image/jpeg',size:1600});
   }
   if(url.includes('studio_drafts')){
    const u=new URL(url),qs=u.searchParams,body=opts.body?JSON.parse(opts.body):null;
