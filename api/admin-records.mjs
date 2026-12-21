@@ -70,7 +70,7 @@ export function createHandler({env=process.env,request=fetch,now=Date.now}={}){
     if(!asset.startsWith(user.id+'/'))return false;
     const r=await call('/storage/v1/object/info/authenticated/'+cfg.mediaBucket+'/'+asset,{headers:{Authorization:'Bearer '+token}});
     if(!r.ok)return false;
-    const info=await r.json(),mime=info.contentType??info.metadata?.mimetype,size=Number(info.size??info.metadata?.size),extension=asset.split('.').at(-1).toLowerCase();
+    const info=await r.json(),mime=info.contentType??info.content_type??info.metadata?.mimetype,size=Number(info.size??info.metadata?.size),extension=asset.split('.').at(-1).toLowerCase();
     if(!Number.isSafeInteger(size)||size<1||size>20971520||mediaTypes[mime]!==extension)return false;
    }
    return true;
