@@ -1,5 +1,6 @@
 import {blogAssetPattern,normalizeBlogLayout} from './blog-layout.mjs';
 import {videoRatios} from './studio-video-player.mjs';
+import {getSocialPreset} from './social-presets.mjs';
 
 export const isVideoAsset=asset=>typeof asset==='string'&&blogAssetPattern.test(asset)&&/\.(mp4|webm)$/i.test(asset);
 export const isPosterAsset=asset=>typeof asset==='string'&&blogAssetPattern.test(asset)&&/\.(jpg|png|webp)$/i.test(asset);
@@ -12,7 +13,9 @@ export function normalizeVideoSettings(value){
  (value.end!==null&&(!Number.isFinite(value.end)||value.end<=value.start||value.end>86400))||
  typeof value.caption!=='string'||value.caption.length>240||
  (value.posterAsset!==null&&!isPosterAsset(value.posterAsset)))return null;
- return {ratio:value.ratio,volume:value.volume,start:value.start,end:value.end,caption:value.caption.trim(),posterAsset:value.posterAsset};
+ const preset=value.preset==null?null:getSocialPreset(value.preset);
+ if(value.preset!=null&&(!preset||preset.ratio!==value.ratio))return null;
+ return {ratio:value.ratio,volume:value.volume,start:value.start,end:value.end,caption:value.caption.trim(),posterAsset:value.posterAsset,...(preset?{preset:preset.id}:{})};
 }
 export function normalizeVideoDraftLayout(value){
  const base=normalizeBlogLayout(value);

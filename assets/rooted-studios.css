@@ -21,3 +21,6 @@
 .studio-account .social-brand-tile{width:38px;height:38px;border-radius:9px}
 .studio-account .social-brand-tile svg{width:21px;height:21px}
 @media(max-width:390px){.studio-checks.social-platform-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Social destination format previews leave the source unchanged. */
+.studio-preview-media:not(:empty){display:grid;justify-items:center;background:#050b17;max-width:100%}.studio-preview-media img{width:min(100%,var(--social-media-cap,907px));height:auto;aspect-ratio:var(--social-media-ratio,16 / 9);object-fit:contain;max-height:510px}.studio-preview-media .rooted-video-frame{max-height:510px;width:min(100%,var(--social-media-cap,907px));max-width:100%}.studio-preview-media .rooted-video-frame video{height:100%;max-height:100%}

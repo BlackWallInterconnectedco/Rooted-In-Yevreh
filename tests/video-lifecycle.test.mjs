@@ -82,3 +82,10 @@ test('cover upload sends only to exact isolated signed destination with no clien
  await assert.rejects(uploadPrivateCover(file,'test',async()=>({asset:poster,url:url.replace('vepavlocemglitiwnlai','lnrmepkyvhxordxmaohp')}),request),/verified/);
  assert.equal(sent,1);
 });
+test('authenticated hosted-handler fixture saves and reopens the selected platform preset without altering original asset',async()=>{
+ const t=harness();const selected=videoDraftLayout(video,{...settings,preset:'tiktok-video'});
+ const r=await t.run({...input,blog_layout:selected});assert.equal(r.status,201);assert.equal(r.data.draft.blog_layout.videoSettings.preset,'tiktok-video');
+ const rows=(await t.run(null)).data.rows;assert.equal(rows[0].blog_layout.videoSettings.preset,'tiktok-video');assert.equal(rows[0].blog_layout.blocks[0].asset,video);
+ const forged={...selected,videoSettings:{...selected.videoSettings,preset:'youtube-wide'}};
+ assert.equal((await harness().run({...input,blog_layout:forged})).status,400);
+});

@@ -1,12 +1,15 @@
 import {patchRecordedWebm} from './webm-duration.mjs';
+import {getSocialPreset} from './social-presets.mjs';
 // Render a new local video rather than changing the source. No server, credentials or remote media are used.
 export const exportSizes=Object.freeze({'16:9':[1280,720],'9:16':[720,1280],'1:1':[720,720],'4:5':[720,900]});
 export const MAX_VIDEO_BYTES=20*1024*1024;
-export function exportSettings({ratio,volume,start,end,duration}){
+export function exportSettings({ratio,volume,start,end,duration,preset}){
  if(!Object.hasOwn(exportSizes,ratio)||!Number.isFinite(volume)||volume<0||volume>100||
   !Number.isFinite(start)||!Number.isFinite(end)||!Number.isFinite(duration)||start<0||end<=start||end>duration+.05||
   end-start<.25||end-start>180)throw Error('Choose a valid range of 0.25–180 seconds and sound level from 0–100%.');
- return {width:exportSizes[ratio][0],height:exportSizes[ratio][1],volume:volume/100,start,end:Math.min(end,duration)};
+ const profile=preset==null?null:getSocialPreset(preset);
+ if(preset!=null&&(!profile||profile.ratio!==ratio))throw Error('Choose a valid platform preset or custom aspect ratio.');
+ return {width:profile?.width??exportSizes[ratio][0],height:profile?.height??exportSizes[ratio][1],volume:volume/100,start,end:Math.min(end,duration)};
 }
 export function fitVideo(width,height,sourceWidth,sourceHeight){
  if(![width,height,sourceWidth,sourceHeight].every(v=>Number.isFinite(v)&&v>0))throw Error('Video dimensions are unavailable.');
