@@ -11,8 +11,10 @@ function setup({options={},cookie=true,rows=[{id:draft,revision:2,media_url:null
  const calls=[];const route=createHandler({env:{...env,...options},request:async(url,req)=>{calls.push({url,req});if(url.endsWith('/user'))return Response.json({id:user,email_confirmed_at:'2026-01-01',app_metadata:{rooted_admin_role:'owner'}});if(url.includes('user_roles'))return Response.json([{role:'admin'}]);if(url.includes('studio_drafts'))return Response.json(rows);throw Error('unexpected route');}});
  return {calls,async run(body,query={tab:'session'}){const out={};await route({method:body?'POST':'GET',body,query,headers:{host,origin:'https://'+host,'content-type':'application/json',cookie:cookie?'__Host-rooted-studio=a.b.c':''}},{setHeader(){},status(n){out.status=n;return this;},json(data){out.data=data;}});return out;}};
 }
-test('social planner uses only Yolanda’s two social destinations, rejects empty, expired, and private-link plans',()=>{
- assert.deepEqual(channels.map(c=>c.id),['facebook','instagram']);
+test('social planner limits account authorization to Facebook and Instagram, supports manual channels, and rejects invalid plans',()=>{
+ assert.deepEqual(channels.filter(c=>!c.manual).map(c=>c.id),['facebook','instagram']);
+ assert.deepEqual(channels.filter(c=>c.manual).map(c=>c.id),['tiktok','x','youtube','threads','linkedin','pinterest','snapchat']);
+ assert.equal(validatePlan({caption:'Manual only',choices:['tiktok','youtube'],overrides:{},planned:''}),'');
  const plan={caption:'hello',choices:['facebook'],overrides:{},planned:''};
  assert.equal(validatePlan(plan),'');assert.match(validatePlan({...plan,choices:[]}),/channel/);assert.match(validatePlan({...plan,planned:'2020-01-01'}),/future/);
  assert.ok(hasProtectedLink('https://preview.vercel.app/post'));assert.ok(hasProtectedLink('https://example.com/file?token=abc'));
