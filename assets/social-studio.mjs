@@ -1,3 +1,5 @@
+import {hasProtectedLink,uploadSocialAsset,socialAssetTypes} from './social-plan.mjs';
+export {hasProtectedLink};
 import {attachSoundVideo} from './studio-video-player.mjs';
 import {socialIcon} from './social-brand-icons.mjs';
 import {getSocialPreset,presetsForChannel,resolveSocialPreset,presetDescription,cssRatio} from './social-presets.mjs';
@@ -14,9 +16,8 @@ export const channels=Object.freeze([
 ]);
 export const defaultSocialChoices=Object.freeze(['tiktok','instagram','facebook']);
 // Private preview URLs and signed storage URLs must never be handed off externally.
-export const hasProtectedLink=value=>/(?:vercel\.app|\/api\/admin-records|\/storage\/v1\/object\/(?:sign|authenticated)|[?&](?:token|token_hash)=)/i.test(String(value??''));
 export const stripProtectedLinks=value=>String(value??'').replace(/https?:\/\/[^\s<>"']+|\/api\/admin-records[^\s<>"']*/gi,url=>hasProtectedLink(url)?'[private link removed]':url);
-const blank=()=>({caption:'',choices:[...defaultSocialChoices],overrides:{},presets:{},preview:'facebook',planned:'',file:null});
+const blank=()=>({caption:'',choices:[...defaultSocialChoices],overrides:{},presets:{},preview:'facebook',planned:'',file:null,asset:null,assetName:'',revision:null});
 let current=blank(),drafts=[],sequence=0,activeId=null;
 export function resetSocialStudio(){current=blank();drafts=[];sequence=0;activeId=null;}
 export function seedSocialStudio({title='',body='',file=null,preset=null}={}){const p=getSocialPreset(preset);current={...blank(),caption:stripProtectedLinks([title,body].filter(Boolean).join('\n\n')).slice(0,10000),file,...(p?{choices:[p.channel],preview:p.channel,presets:{[p.channel]:p.id}}:{})};activeId=null;}
@@ -28,11 +29,17 @@ export function validatePlan(plan,now=Date.now()){
  return '';
 }
 const safeFile=f=>f&&['image/jpeg','image/png','image/webp','video/mp4','video/webm'].includes(f.type)&&f.size>0&&f.size<=20*1024*1024;
-export function mountSocialStudio({view,api,esc,isCurrent=()=>true}){
- let stopped=false,objectUrl=null,player=null;
+export function mountSocialStudio({view,api,esc,durable=false,isCurrent=()=>true,uploadDraftAsset=f=>uploadSocialAsset(f,api),resolveDraftAsset=asset=>'/api/admin-records?tab=blog_media&asset='+encodeURIComponent(asset)}){
+ let stopped=false,objectUrl=null,player=null,draftBusy=false;
  const present=()=>!stopped&&isCurrent();
  view.innerHTML='<div class="studio-addons"><h1>Social Media Studio</h1><p class="studio-intro">Compose once, prepare each channel, and review every post before sharing.</p><p class="studio-alert">Connect approved platform accounts here. Direct publishing requires approved account authorization and server configuration. Manual sharing remains available.</p><div class="studio-grid"><div><section class="panel"><h2>Create a social post</h2><label class="studio-field">Start from a saved private article or video<select id="socialSource"><option value="">Write a new post</option></select></label><p class="note">Imported captions stay private until you choose to share. Protected media links are not imported.</p><div class="social-platform-heading"><h3 id="socialPlatformHeading">Publishing destinations</h3><small id="socialCount" aria-live="polite"></small></div><div class="studio-checks social-platform-grid" id="socialPlatforms" role="group" aria-labelledby="socialPlatformHeading"></div><div id="socialSelected" class="social-selected" aria-label="Selected destinations"></div><label class="studio-field">Caption<textarea id="socialCaption" maxlength="10000" rows="5" placeholder="Write your message…"></textarea></label><label class="studio-field">Attach an image or video (optional, up to 20 MB)<input type="file" id="socialFile" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"></label><div class="stack"><span id="socialFileName" class="note"></span><button type="button" class="secondary" id="removeSocialFile" hidden>Remove attachment</button></div><label class="studio-field">Plan for (optional)<input type="datetime-local" id="socialPlan"></label><p class="note">Planning dates are reminders in this session, not scheduled automatic posts.</p><div class="studio-actions"><button type="button" class="action" id="socialSave">Save session draft</button><button type="button" class="secondary" id="socialNew">New post</button><button type="button" class="secondary" id="socialExport">Download plan</button></div><p role="status" id="socialStatus"></p></section><section class="panel"><h2>Session content plan</h2><p class="note">Drafts remain in this signed-in page session only. Download the plan to keep it before signing out or refreshing.</p><div id="socialDrafts" class="studio-draft-list"></div></section></div><div><section class="panel"><h2>Channel preview</h2><label class="studio-field">Preview for<select id="socialPreviewChannel"></select></label><label class="studio-field">Publishing format<select id="socialPreset"></select></label><p class="note" id="socialPresetInfo" aria-live="polite"></p><label class="studio-field">Channel-specific caption<textarea id="socialOverride" rows="3" maxlength="10000" placeholder="Leave blank to use the main caption"></textarea></label><div class="studio-preview"><div class="studio-preview-top"><img src="/gold_tree_and_rooted_in_yevreh_logo.webp" alt=""><div><strong>Rooted in Yevreh</strong><small id="socialPreviewLabel"></small></div></div><div id="socialPreviewMedia" class="studio-preview-media"></div><p class="studio-preview-copy" id="socialPreviewCopy"></p></div><div class="studio-actions"><button class="secondary" type="button" id="socialCopy">Copy caption</button><button class="secondary" type="button" id="socialShare" hidden>Share from device</button><button class="secondary" type="button" id="socialDownloadMedia" hidden>Download attachment</button><a class="action" id="socialOpen" target="_blank" rel="noopener noreferrer">Open platform</a></div><p class="note">Complete the post in the platform. This studio cannot verify manual publication.</p></section><section class="panel"><h2>Social accounts</h2><p class="note">Each account uses the platform’s official consent screen. Developer configuration and verification are required. Never enter social passwords here.</p><div id="socialAccounts" class="studio-accounts"></div></section><section class="panel"><h2>Direct publishing</h2><p class="note" id="socialPublishGate">Developer setup and testing required. No direct posts can be sent yet.</p><fieldset id="socialDirectFields" disabled style="border:0;padding:0;margin:0;min-width:0"><label class="studio-field">Post type<select id="socialDirectType"><option value="text">Text (Facebook)</option><option value="image">Photo</option><option value="reel">Reel</option></select></label><label class="studio-field" id="socialDirectMediaField" hidden>Approved public media URL<input type="url" id="socialDirectMedia" placeholder="https://…/photo.jpg"></label><p class="note">Posts are public. Only approved public JPEG and MP4 links are supported for direct media publishing; local attachments, private drafts and their signed media links are not uploaded automatically.</p><button type="button" class="action" id="socialReview">Review direct post</button></fieldset><div id="socialReviewSnapshot" hidden class="studio-preview"><strong>Review before sending</strong><p id="socialReviewInfo" class="note"></p><p id="socialReviewCaption" class="studio-preview-copy"></p><p id="socialReviewMedia" class="note" style="overflow-wrap:anywhere"></p><div class="studio-actions"><button type="button" class="action" id="socialConfirm">Confirm</button><button type="button" class="secondary" id="socialCheck">Check receipt</button><button type="button" class="secondary" id="socialCloseReview">Close review</button></div></div><p id="socialPublishStatus" role="status"></p></section></div></div></div>';
  const $=id=>view.querySelector('#'+id), status=$('socialStatus');
+ if(durable){
+  $('socialSave').textContent='Save private draft';
+  $('socialDrafts').previousElementSibling.textContent='Private drafts are saved to your account. Planning dates do not schedule or publish posts.';
+  $('socialDrafts').previousElementSibling.previousElementSibling.textContent='My saved content plans';
+  $('socialPlan').parentElement.nextElementSibling.textContent='Planning date only. Nothing is scheduled or published automatically.';
+ }
  const caption=$('socialCaption'), preview=$('socialPreviewChannel'),override=$('socialOverride'), plan=$('socialPlan'),file=$('socialFile');
  const channel=id=>channels.find(c=>c.id===id)||channels.find(c=>c.id==='facebook');
  const message=()=>current.overrides[current.preview]?.trim()||current.caption;
@@ -47,14 +54,14 @@ export function mountSocialStudio({view,api,esc,isCurrent=()=>true}){
  $('socialPreset').onchange=()=>{const p=resolveSocialPreset(current.preview,$('socialPreset').value);if(p)current.presets[current.preview]=p.id;paintPreview();};
  function media(){
   player?.dispose();player=null;if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=null;$('socialPreviewMedia').replaceChildren();
-  $('socialFileName').textContent=current.file?.name||'No attachment';$('removeSocialFile').hidden=!current.file;$('socialDownloadMedia').hidden=!current.file;
+  $('socialFileName').textContent=current.file?.name||current.assetName||'No attachment';$('removeSocialFile').hidden=!current.file&&!current.asset;$('socialDownloadMedia').hidden=!current.file;
   if(!current.file)return;objectUrl=URL.createObjectURL(current.file);
   if(current.file.type.startsWith('video/'))player=attachSoundVideo($('socialPreviewMedia'),{src:objectUrl,autoplay:false,ratio:cssRatio(activePreset()?.ratio||'16:9')});
   else{const img=document.createElement('img');img.src=objectUrl;img.alt='Selected image preview';$('socialPreviewMedia').append(img);}
   paintFormat();
  }
  function paintPreview(){const c=channel(current.preview);$('socialPreviewLabel').textContent=(activePreset()?.label||c.name)+' · Visual preview';$('socialPreviewCopy').textContent=message()||'Your caption will appear here.';$('socialOpen').href=c.home;$('socialOpen').textContent='Open '+c.name;override.value=current.overrides[c.id]||'';preview.value=c.id;paintFormat();paintDirect();}
- function renderDrafts(){$('socialDrafts').innerHTML=drafts.length?drafts.map(d=>'<article class="studio-draft"><strong>'+esc(d.caption.slice(0,70))+'</strong><p>'+esc(d.choices.map(id=>channel(id).name).join(' · '))+'</p><small>'+esc(d.planned?'Planned '+new Date(d.planned).toLocaleString():'Unscheduled draft')+'</small><div class="studio-actions"><button type="button" class="secondary" data-load="'+d.id+'">Edit</button><button type="button" class="secondary" data-remove="'+d.id+'">Remove</button></div></article>').join(''):'<p class="muted">No session drafts yet.</p>';}
+ function renderDrafts(){$('socialDrafts').innerHTML=drafts.length?drafts.map(d=>'<article class="studio-draft"><strong>'+esc(d.caption.slice(0,70))+'</strong><p>'+esc(d.choices.map(id=>channel(id).name).join(' · '))+'</p><small>'+esc(d.planned?'Planned '+new Date(d.planned).toLocaleString():'Unscheduled draft')+'</small><div class="studio-actions"><button type="button" class="secondary" data-load="'+d.id+'">Edit</button><button type="button" class="secondary" data-remove="'+d.id+'">'+(durable?'Archive':'Remove')+'</button></div></article>').join(''):'<p class="muted">No saved drafts yet.</p>';}
  function paintSelection(){$('socialCount').textContent=current.choices.length+' selected';$('socialSelected').innerHTML=current.choices.map(id=>'<span>'+esc(channel(id).name)+'</span>').join('');}
 
  function fill(){caption.value=current.caption;plan.value=current.planned;for(const check of $('socialPlatforms').querySelectorAll('input'))check.checked=current.choices.includes(check.value);file.value='';paintSelection();paintPreview();media();renderDrafts();}
@@ -108,7 +115,7 @@ export function mountSocialStudio({view,api,esc,isCurrent=()=>true}){
  }
  $('socialReview').onclick=()=>{
   const kind=$('socialDirectType').value;
-  if(current.file&&kind==='text'&&!window.confirm('This direct text post will NOT include the attached file. Review the text only?'))return;
+  if((current.file||current.asset)&&kind==='text'&&!window.confirm('This direct text post will NOT include the attached file. Review the text only?'))return;
   publication('social_publish_review',{provider:current.preview,kind,caption:message(),mediaUrl:$('socialDirectMedia').value});
  };
  $('socialConfirm').onclick=()=>{if(!receipt)return;publication(receipt.state==='prepared'?'social_publish_complete':'social_publish_confirm',{id:receipt.id,provider:receipt.provider,confirm:true});};
@@ -117,19 +124,52 @@ export function mountSocialStudio({view,api,esc,isCurrent=()=>true}){
  paintAccounts();paintDirect();loadAccounts();
  $('socialPlatforms').onchange=e=>{current.choices=[...$('socialPlatforms').querySelectorAll('input:checked')].map(x=>x.value);paintSelection();if(e.target.checked){current.preview=e.target.value;paintPreview();}else if(current.preview===e.target.value&&current.choices.length){current.preview=current.choices[0];paintPreview();}};
  caption.oninput=()=>{current.caption=caption.value;paintPreview();};preview.onchange=()=>{current.preview=preview.value;paintPreview();};override.oninput=()=>{current.overrides[current.preview]=override.value;$('socialPreviewCopy').textContent=message()||'Your caption will appear here.';};plan.oninput=()=>current.planned=plan.value;
- file.onchange=()=>{const f=file.files?.[0];if(!f)return;if(!safeFile(f)){status.textContent='Choose a supported image or video up to 20 MB.';file.value='';return;}current.file=f;media();status.textContent='Attachment ready for local preview.';};
- $('removeSocialFile').onclick=()=>{current.file=null;file.value='';media();};
- $('socialSave').onclick=()=>{const error=validatePlan(current);if(error){status.textContent=error;return;}const d={...current,choices:[...current.choices],overrides:{...current.overrides},presets:{...current.presets},id:activeId??++sequence};activeId=d.id;drafts=[d,...drafts.filter(x=>x.id!==activeId)];renderDrafts();status.textContent='Session draft saved. Nothing has been published or scheduled.';};
- $('socialNew').onclick=()=>{if(current.caption&&!window.confirm('Start a new post? Save or download any changes first.'))return;current=blank();activeId=null;fill();status.textContent='New post.';};
- $('socialDrafts').onclick=e=>{const load=e.target.closest('[data-load]'),remove=e.target.closest('[data-remove]');if(load){const d=drafts.find(x=>String(x.id)===load.dataset.load);if(d){current={...d,choices:[...d.choices],overrides:{...d.overrides},presets:{...d.presets}};activeId=d.id;fill();status.textContent='Session draft loaded.';}}if(remove){drafts=drafts.filter(x=>String(x.id)!==remove.dataset.remove);if(String(activeId)===remove.dataset.remove)activeId=null;renderDrafts();}};
- $('socialExport').onclick=()=>{const error=validatePlan(current);if(error){status.textContent=error;return;}const content=['ROOTED IN YEVREH — SOCIAL CONTENT PLAN','Planning date: '+(current.planned||'Not selected'),'Attachment: '+(current.file?.name||'None'),...current.choices.map(id=>channel(id).name+'\nFormat: '+presetDescription(resolveSocialPreset(id,current.presets[id]))+'\n'+(current.overrides[id]?.trim()||current.caption))].join('\n\n');const url=URL.createObjectURL(new Blob([content],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download='rooted-social-plan.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status.textContent='Plan downloaded. Media file is not included.';};
+ file.onchange=()=>{const f=file.files?.[0];if(!f)return;if(!safeFile(f)){status.textContent='Choose a supported image or video up to 20 MB.';file.value='';return;}current.file=f;current.asset=null;current.assetName=f.name;media();status.textContent='Attachment ready for local preview.';};
+ $('removeSocialFile').onclick=()=>{current.file=null;current.asset=null;current.assetName='';file.value='';media();};
+ const localDate=value=>{if(!value)return '';const date=new Date(value);return new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16);};
+ const fromRow=row=>({...blank(),...row.plan,planned:localDate(row.plan.planned),id:row.id,revision:row.revision});
+ const draftPlan=d=>({caption:d.caption,choices:[...d.choices],overrides:{...d.overrides},presets:{...d.presets},preview:d.preview,planned:d.planned?new Date(d.planned).toISOString():'',asset:d.asset,assetName:d.asset?d.assetName:''});
+ async function refreshDrafts(){try{const r=await api({tab:'social_drafts'});if(present()){drafts=r.rows.map(fromRow);renderDrafts();}}catch(e){if(present())status.textContent='Could not load private drafts: '+e.message;}}
+ function lockDraft(){
+  draftBusy=true;const fields=[...view.querySelectorAll('#socialSource,#socialPlatforms input,#socialCaption,#socialFile,#removeSocialFile,#socialPlan,#socialPreviewChannel,#socialPreset,#socialOverride,#socialSave,#socialNew,#socialExport,#socialDrafts button')];
+  const old=fields.map(x=>x.disabled);fields.forEach(x=>x.disabled=true);
+  return()=>{draftBusy=false;if(present())fields.forEach((x,i)=>x.disabled=old[i]);};
+ }
+ $('socialSave').onclick=async()=>{
+  if(draftBusy)return;const error=validatePlan(current,durable&&current.revision!==null?-Infinity:Date.now());if(error){status.textContent=error;return;}
+  if(!durable){const d={...current,choices:[...current.choices],overrides:{...current.overrides},presets:{...current.presets},id:activeId??++sequence};activeId=d.id;drafts=[d,...drafts.filter(x=>x.id!==activeId)];renderDrafts();status.textContent='Session draft saved. Nothing has been published or scheduled.';return;}
+  const unlock=lockDraft(),d=current;activeId=activeId??crypto.randomUUID();const id=activeId;status.textContent='Saving private draft…';
+  try{
+   if(d.file&&!d.asset){d.asset=await uploadDraftAsset(d.file);d.assetName=d.file.name;}
+   if(!present())return;
+   const r=await api(null,{action:'save_social_draft',id,revision:d.revision,plan:draftPlan(d)});
+   if(!present())return;d.revision=r.row.revision;drafts=[fromRow(r.row),...drafts.filter(x=>x.id!==id)];renderDrafts();status.textContent='Private draft saved. Nothing has been published or scheduled.';
+  }catch(e){if(present())status.textContent=e.message;}finally{unlock();}
+ };
+ $('socialNew').onclick=()=>{if(draftBusy)return;if(current.caption&&!window.confirm('Start a new post? Save or download any changes first.'))return;current=blank();activeId=null;fill();status.textContent='New post.';};
+ $('socialDrafts').onclick=async e=>{
+  if(draftBusy)return;const load=e.target.closest('[data-load]'),remove=e.target.closest('[data-remove]');
+  if(load){const d=drafts.find(x=>String(x.id)===load.dataset.load);if(!d)return;
+   if(durable&&current.caption&&!window.confirm('Open saved draft? Unsaved changes will be replaced.'))return;
+   current={...d,choices:[...d.choices],overrides:{...d.overrides},presets:{...d.presets}};activeId=d.id;fill();
+   if(!durable){status.textContent='Session draft loaded.';return;}
+   const unlock=lockDraft(),loaded=current;status.textContent='Private draft opened.';
+   try{if(loaded.asset){status.textContent='Loading private attachment…';const r=await fetch(resolveDraftAsset(loaded.asset),{credentials:'same-origin',cache:'no-store',referrerPolicy:'no-referrer'});if(!r.ok)throw Error('Could not reopen private attachment. Its reference is preserved.');const blob=await r.blob();if(!safeFile(blob)||socialAssetTypes[blob.type]!==loaded.asset.split('.').at(-1))throw Error('Private attachment could not be verified.');if(!present())return;loaded.file=new File([blob],loaded.assetName,{type:blob.type});media();status.textContent='Private draft and attachment opened.';}}
+   catch(e){if(present())status.textContent=e.message;}finally{unlock();}
+  }
+  if(remove){const d=drafts.find(x=>String(x.id)===remove.dataset.remove);if(!d)return;
+   if(durable){if(!window.confirm('Archive this private draft? It will disappear from your active plans.'))return;const unlock=lockDraft();try{await api(null,{action:'archive_social_draft',id:d.id,revision:d.revision});if(!present())return;drafts=drafts.filter(x=>x.id!==d.id);if(activeId===d.id){current=blank();activeId=null;fill();}else renderDrafts();status.textContent='Private draft archived.';}catch(e){if(present())status.textContent=e.message;}finally{unlock();}}
+   else{drafts=drafts.filter(x=>x.id!==d.id);if(String(activeId)===remove.dataset.remove)activeId=null;renderDrafts();}
+  }
+ };
+ $('socialExport').onclick=()=>{const error=validatePlan(current);if(error){status.textContent=error;return;}const content=['ROOTED IN YEVREH — SOCIAL CONTENT PLAN','Planning date: '+(current.planned||'Not selected'),'Attachment: '+(current.file?.name||current.assetName||'None'),...current.choices.map(id=>channel(id).name+'\nFormat: '+presetDescription(resolveSocialPreset(id,current.presets[id]))+'\n'+(current.overrides[id]?.trim()||current.caption))].join('\n\n');const url=URL.createObjectURL(new Blob([content],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download='rooted-social-plan.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status.textContent='Plan downloaded. Media file is not included.';};
  $('socialDownloadMedia').onclick=()=>{if(!current.file)return;const url=URL.createObjectURL(current.file),a=document.createElement('a');a.href=url;a.download=current.file.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);};
  $('socialCopy').onclick=async()=>{if(!message().trim()||hasProtectedLink(message())){status.textContent='Write a caption without private or signed links.';return;}try{await navigator.clipboard.writeText(message());if(present())status.textContent='Caption copied. Open the platform and paste it.';}catch{if(present())status.textContent='Copy is unavailable. Select your caption manually.';}};
  $('socialShare').hidden=typeof navigator.share!=='function';
- $('socialShare').onclick=async()=>{if(!message().trim()||hasProtectedLink(message())){status.textContent='Write a caption without private or signed links.';return;}const data={text:message(),...(current.file?{files:[current.file]}:{})};if(current.file&&!navigator.canShare?.(data)){status.textContent='This device cannot share the attachment. Open the platform and upload it manually.';return;}try{await navigator.share(data);if(present())status.textContent='Share sheet closed. Confirm publication in the destination app.';}catch(e){if(present()&&e.name!=='AbortError')status.textContent='Device sharing unavailable.';}};
+ $('socialShare').onclick=async()=>{if(!message().trim()||hasProtectedLink(message())){status.textContent='Write a caption without private or signed links.';return;}if(current.asset&&!current.file){status.textContent='The private attachment is not loaded. Reopen the draft before sharing.';return;}const data={text:message(),...(current.file?{files:[current.file]}:{})};if(current.file&&!navigator.canShare?.(data)){status.textContent='This device cannot share the attachment. Open the platform and upload it manually.';return;}try{await navigator.share(data);if(present())status.textContent='Share sheet closed. Confirm publication in the destination app.';}catch(e){if(present()&&e.name!=='AbortError')status.textContent='Device sharing unavailable.';}};
  let sources=[];
  Promise.allSettled(['blog','video'].map(kind=>api({tab:'drafts',kind}))).then(results=>{if(!present())return;sources=results.flatMap(r=>r.status==='fulfilled'?r.value.rows||[]:[]);$('socialSource').innerHTML='<option value="">Write a new post</option>'+sources.map((x,i)=>'<option value="'+i+'">'+esc(x.title)+'</option>').join('');});
- $('socialSource').onchange=()=>{if($('socialSource').value==='')return;const d=sources[Number($('socialSource').value)];if(d){seedSocialStudio({title:d.title,body:d.body});fill();status.textContent='Caption imported. Review before sharing.';}};
- fill();
+ $('socialSource').onchange=()=>{if($('socialSource').value==='')return;const d=sources[Number($('socialSource').value)];if(d){if(durable&&current.caption&&!window.confirm('Replace the current caption with this source?'))return;seedSocialStudio({title:d.title,body:d.body});fill();status.textContent='Caption imported. Review before sharing.';}};
+ fill();if(durable){const unlock=lockDraft();refreshDrafts().finally(unlock);}
  return ()=>{stopped=true;player?.dispose();if(objectUrl)URL.revokeObjectURL(objectUrl);};
 }

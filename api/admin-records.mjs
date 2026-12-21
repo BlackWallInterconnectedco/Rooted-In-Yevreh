@@ -1,5 +1,6 @@
 import {handleSocial} from '../lib/social-connections.mjs';
 import {randomUUID} from 'node:crypto';
+import {normalizeSocialPlan,socialAssetTypes} from '../assets/social-plan.mjs';
 import {normalizeVideoDraftLayout,videoDraftAssets} from '../assets/video-draft.mjs';
 import {normalizeBlogLayout,blogAssetPattern} from '../assets/blog-layout.mjs';
 // Creator Studio: owner-only records and author-owned drafts. No service-role credential.
@@ -75,6 +76,8 @@ export function createHandler({env=process.env,request=fetch,now=Date.now}={}){
    }
    return true;
   };
+  const socialDrafts=cfg.isolated&&env.VERCEL_ENV==='preview'&&env.VERCEL_GIT_COMMIT_REF===ADDONS_BRANCH;
+  const socialRows='rooted_social_drafts?select=id,plan,revision,updated_at';
   const rpc=(name,token,params={})=>call('/rest/v1/rpc/'+name,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(params)});
   try{
    if(req.method==='POST'){
@@ -85,6 +88,36 @@ export function createHandler({env=process.env,request=fetch,now=Date.now}={}){
      if(!cfg.isolated&&!cfg.client)return reply(404,{ok:false});
      const token=tokenFrom(req),user=await authorized(token);if(!user)return reply(401,{ok:false,error:'Sign in required.'});
      return await handleSocial({action:b.action,body:b,req,res,env,user,token,call,request,now});
+    }
+    if(['save_social_draft','archive_social_draft'].includes(b.action)){
+     if(!socialDrafts)return reply(404,{ok:false});
+     const token=tokenFrom(req),user=await authorized(token);
+     if(!user)return reply(401,{ok:false,error:'Sign in required.'});
+     if(user.app_metadata.rooted_admin_role!=='owner')return reply(403,{ok:false,error:'Owner access required.'});
+     const archive=b.action==='archive_social_draft',create=b.revision===null&&!archive;
+     if(typeof b.id!=='string'||!UUID.test(b.id)||(!create&&(!Number.isSafeInteger(b.revision)||b.revision<1||b.revision>=2147483647)))return reply(400,{ok:false,error:'Invalid draft reference.'});
+     const plan=archive?null:normalizeSocialPlan(b.plan,user.id);
+     if(!archive&&!plan)return reply(422,{ok:false,error:'Check the caption, formats, planning date and attachment.'});
+     if(plan?.asset){
+      const info=await call('/storage/v1/object/info/authenticated/'+cfg.mediaBucket+'/'+plan.asset,{headers:{Authorization:'Bearer '+token}});
+      const m=info.ok?await info.json():{},mime=m.contentType??m.content_type??m.metadata?.mimetype,size=Number(m.size??m.metadata?.size);
+      if(!Number.isSafeInteger(size)||size<1||size>20971520||socialAssetTypes[mime]!==plan.asset.split('.').at(-1).toLowerCase())return reply(422,{ok:false,error:'Private attachment is unavailable. Select your own uploaded file.'});
+     }
+     const headers={Authorization:'Bearer '+token,'Content-Type':'application/json',Prefer:'return=representation'+(create?',resolution=ignore-duplicates':'')};
+     const filter='&id=eq.'+b.id+'&owner_id=eq.'+user.id+'&archived_at=is.null';
+     const changes=create?{id:b.id,plan}:archive?{archived_at:new Date(now()).toISOString(),revision:b.revision+1}:{plan,revision:b.revision+1};
+     const r=await call('/rest/v1/'+socialRows+(create?'':filter+'&revision=eq.'+b.revision),{method:create?'POST':'PATCH',headers,body:JSON.stringify(changes)});
+     if(!r.ok)return reply(503,{ok:false,error:'Private draft could not be saved.'});
+     const rows=await r.json();
+     if(create&&Array.isArray(rows)&&!rows.length){
+      const existing=await call('/rest/v1/'+socialRows+filter,{headers:{Authorization:'Bearer '+token}});
+      const found=existing.ok?await existing.json():[];
+      // A repeat submission can recover its original result without overwriting another edit.
+      const canonical=v=>JSON.stringify(v,(_,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.entries(x).sort(([a],[b])=>a.localeCompare(b))):x);
+      if(found.length===1&&found[0].revision===1&&canonical(found[0].plan)===canonical(plan))return reply(200,{ok:true,row:found[0]});
+     }
+     if(!Array.isArray(rows)||rows.length!==1)return reply(409,{ok:false,error:'Draft changed or is unavailable. Reopen it before editing.'});
+     return reply(create?201:200,{ok:true,row:rows[0]});
     }
     if(b.action==='logout'){
      const token=tokenFrom(req);res.setHeader('Set-Cookie',cookie('',0));
@@ -322,6 +355,13 @@ export function createHandler({env=process.env,request=fetch,now=Date.now}={}){
    const token=tokenFrom(req),user=await authorized(token);
    if(!user)return reply(401,{ok:false,error:'Sign in required.'});
    const tab=req.query?.tab;
+   if(tab==='social_drafts'){
+    if(!socialDrafts)return reply(404,{ok:false});
+    if(user.app_metadata.rooted_admin_role!=='owner')return reply(403,{ok:false,error:'Owner access required.'});
+    const r=await call('/rest/v1/'+socialRows+'&owner_id=eq.'+user.id+'&archived_at=is.null&order=updated_at.desc,id.desc&limit=100',{headers:{Authorization:'Bearer '+token}});
+    const rows=r.ok?await r.json():null;
+    return Array.isArray(rows)?reply(200,{ok:true,rows}):reply(503,{ok:false,error:'Private social drafts unavailable.'});
+   }
    if(tab==='social_status'){if(!cfg.isolated&&!cfg.client)return reply(404,{ok:false});return await handleSocial({action:'social_status',req,res,env,user,token,call,request,now});}
    const photoAsset=user.user_metadata?.rooted_profile_photo;
    const validPhoto=typeof photoAsset==='string'&&blogAssetPattern.test(photoAsset)&&photoAsset.startsWith(user.id+'/')&&/\.(jpg|png|webp)$/i.test(photoAsset);
@@ -337,7 +377,7 @@ export function createHandler({env=process.env,request=fetch,now=Date.now}={}){
     res.setHeader('Location',url.href);res.setHeader('Referrer-Policy','no-referrer');res.status(302);return res.end();
    }
    if(tab==='profile')return reply(200,{ok:true,profile:{name:typeof user.user_metadata?.rooted_display_name==='string'?user.user_metadata.rooted_display_name:'',bio:typeof user.user_metadata?.rooted_bio==='string'?user.user_metadata.rooted_bio:'',photo:validPhoto?'/api/admin-records?tab=profile_photo&v='+encodeURIComponent(photoAsset.split('/').pop()):null,email:user.email,role:user.app_metadata.rooted_admin_role}});
-   if(tab==='session')return reply(200,{ok:true,role:user.app_metadata.rooted_admin_role,videoEdit:(cfg.client||cfg.isolated)&&env.ROOTED_VIDEO_EDIT_ENABLED==='true',videoLifecycle:(cfg.client||cfg.isolated)&&env.ROOTED_VIDEO_EDIT_ENABLED==='true'&&env.ROOTED_VIDEO_LIFECYCLE_ENABLED==='true',scope:cfg.isolated?'test':cfg.client?'client':'admin-preview',team:cfg.team,publicBlog:cfg.client&&env.ROOTED_STUDIO_PUBLIC_BLOG==='true',memberPublishing:cfg.client&&(env.ROOTED_MEMBER_ENABLED==='true'&&env.ROOTED_MEMBER_PUBLISHING==='true'),memberDelivery:cfg.client&&(env.ROOTED_MEMBER_ENABLED==='true'&&env.ROOTED_MEMBER_PUBLISHING==='true')&&env.ROOTED_MEMBER_EMAIL_ENABLED==='true'});
+   if(tab==='session')return reply(200,{ok:true,role:user.app_metadata.rooted_admin_role,socialDrafts,videoEdit:(cfg.client||cfg.isolated)&&env.ROOTED_VIDEO_EDIT_ENABLED==='true',videoLifecycle:(cfg.client||cfg.isolated)&&env.ROOTED_VIDEO_EDIT_ENABLED==='true'&&env.ROOTED_VIDEO_LIFECYCLE_ENABLED==='true',scope:cfg.isolated?'test':cfg.client?'client':'admin-preview',team:cfg.team,publicBlog:cfg.client&&env.ROOTED_STUDIO_PUBLIC_BLOG==='true',memberPublishing:cfg.client&&(env.ROOTED_MEMBER_ENABLED==='true'&&env.ROOTED_MEMBER_PUBLISHING==='true'),memberDelivery:cfg.client&&(env.ROOTED_MEMBER_ENABLED==='true'&&env.ROOTED_MEMBER_PUBLISHING==='true')&&env.ROOTED_MEMBER_EMAIL_ENABLED==='true'});
    if(tab==='member_publications'||tab==='member_comments'){
     if(!cfg.client||(env.ROOTED_MEMBER_ENABLED!=='true'||env.ROOTED_MEMBER_PUBLISHING!=='true'))return reply(404,{ok:false});
     if(tab==='member_publications'&&user.app_metadata.rooted_admin_role!=='owner')return reply(403,{ok:false,error:'Owner access required.'});
