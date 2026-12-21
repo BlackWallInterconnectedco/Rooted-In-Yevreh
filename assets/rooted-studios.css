@@ -24,3 +24,13 @@
 
 /* Social destination format previews leave the source unchanged. */
 .studio-preview-media:not(:empty){display:grid;justify-items:center;background:#050b17;max-width:100%}.studio-preview-media img{width:min(100%,var(--social-media-cap,907px));height:auto;aspect-ratio:var(--social-media-ratio,16 / 9);object-fit:contain;max-height:510px}.studio-preview-media .rooted-video-frame{max-height:510px;width:min(100%,var(--social-media-cap,907px));max-width:100%}.studio-preview-media .rooted-video-frame video{height:100%;max-height:100%}
+
+/* Intrinsic native form controls must not widen the phone viewport. */
+.studio-grid,.studio-addons .panel,.studio-field,.studio-video-preview,.studio-accounts,.studio-draft-list{min-width:0}
+.studio-field,.studio-video-preview,.studio-accounts,.studio-draft-list{grid-template-columns:minmax(0,1fr)}
+.studio-field>input,.studio-field>select,.studio-field>textarea{width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+.studio-actions>*{min-width:0;max-width:100%;min-height:44px;white-space:normal;overflow-wrap:anywhere}
+.studio-account>div{min-width:min(120px,100%)}
+.studio-account small,.studio-intro,.studio-alert,.studio-preview-top{overflow-wrap:anywhere}
+.studio-preview-top>div{min-width:0}
+@media(max-width:480px){.studio-grid{grid-template-columns:minmax(0,1fr)}.studio-video-settings{grid-template-columns:minmax(0,1fr)}.studio-platform-heading,.social-platform-heading{flex-wrap:wrap}.studio-account .studio-actions{flex-basis:100%}.studio-addons input[type=datetime-local]{min-width:0;width:100%}}

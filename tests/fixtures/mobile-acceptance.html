@@ -30,7 +30,8 @@ function input(element,value){element.value=value;element.dispatchEvent(new elem
 function fits(doc,w,label){
  const d=doc.documentElement,actual=d.clientWidth;
  assert(actual<=w&&actual>=w-20,label+' unexpected viewport '+actual+' / '+w);
- assert(d.scrollWidth<=actual+2,label+' horizontal overflow '+d.scrollWidth+' / '+actual);
+ const overflow=[...doc.querySelectorAll('body *')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0 && r.right>actual+2&&!e.closest('.nav');}).map(e=>e.id?'#'+e.id:e.tagName+'.'+String(e.className).split(' ')[0]).filter((x,i,a)=>a.indexOf(x)===i).slice(0,7).join(', ');
+ assert(d.scrollWidth<=actual+2,label+' horizontal overflow '+d.scrollWidth+' / '+actual+(overflow?' ('+overflow+')':''));
 }
 async function checkWidth(w){
  const f=document.createElement('iframe');f.title='Studio at '+w+' CSS pixels';f.style.width=w+'px';const loaded=new Promise((resolve,reject)=>{f.onload=resolve;f.onerror=reject;});f.src='./studios-preview.html';holder.replaceChildren(f);await loaded;
