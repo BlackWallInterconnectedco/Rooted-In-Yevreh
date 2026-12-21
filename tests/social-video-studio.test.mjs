@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHandler} from '../api/admin-records.mjs';
-import {channels,validatePlan,hasProtectedLink,stripProtectedLinks} from '../assets/social-studio.mjs';
+import {channels,defaultSocialChoices,validatePlan,hasProtectedLink,stripProtectedLinks} from '../assets/social-studio.mjs';
+import {socialIcon} from '../assets/social-brand-icons.mjs';
 import {playableVideoUrl,videoRatios} from '../assets/studio-video-player.mjs';
 import {videoDraftLayout,uploadPrivateVideo} from '../assets/video-studio.mjs';
 const user='11111111-1111-4111-8111-111111111111',other='33333333-3333-4333-8333-333333333333',draft='22222222-2222-4222-8222-222222222222';
@@ -12,7 +13,11 @@ function setup({options={},cookie=true,rows=[{id:draft,revision:2,media_url:null
  return {calls,async run(body,query={tab:'session'}){const out={};await route({method:body?'POST':'GET',body,query,headers:{host,origin:'https://'+host,'content-type':'application/json',cookie:cookie?'__Host-rooted-studio=a.b.c':''}},{setHeader(){},status(n){out.status=n;return this;},json(data){out.data=data;}});return out;}};
 }
 test('social planner limits account authorization to Facebook and Instagram, supports manual channels, and rejects invalid plans',()=>{
- assert.deepEqual(channels.filter(c=>!c.manual).map(c=>c.id),['facebook','instagram']);
+ assert.deepEqual(channels.filter(c=>!c.manual).map(c=>c.id).sort(),['facebook','instagram']);
+ assert.deepEqual(channels.map(c=>c.id),['tiktok','instagram','facebook','x','youtube','threads','linkedin','pinterest','snapchat']);
+ assert.deepEqual(defaultSocialChoices,['tiktok','instagram','facebook']);
+ for(const c of channels){assert.match(socialIcon(c.id),/<svg[^>]+viewBox="0 0 24 24"/);assert.equal(validatePlan({caption:'hello',choices:[c.id],overrides:{},planned:''}),'');}
+ assert.equal(socialIcon('<script>'),'');assert.equal(socialIcon('constructor'),'');
  assert.deepEqual(channels.filter(c=>c.manual).map(c=>c.id),['tiktok','x','youtube','threads','linkedin','pinterest','snapchat']);
  assert.equal(validatePlan({caption:'Manual only',choices:['tiktok','youtube'],overrides:{},planned:''}),'');
  const plan={caption:'hello',choices:['facebook'],overrides:{},planned:''};
